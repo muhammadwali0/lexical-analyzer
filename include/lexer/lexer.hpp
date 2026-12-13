@@ -80,7 +80,14 @@ public:
   std::string_view lexeme(std::size_t) const && = delete;
 };
 
+struct ScanStats {
+  std::size_t tokens = 0, diagnostics = 0, keywords = 0;
+  bool operator==(const ScanStats &) const = default;
+};
 class LexicalAnalyzer {
+  template <bool store>
+  ScanStats process(const std::string &source, ErrorMode mode, Backend backend,
+                    ScanResult *output) const;
   std::vector<std::string> keywords_;
 
 public:
@@ -90,7 +97,10 @@ public:
       : keywords_(std::move(keywords)) {}
   [[nodiscard]] ScanResult scan(std::string source,
                                 ErrorMode mode = ErrorMode::Stop,
-                                Backend backend = Backend::Scalar) const;
+                                Backend backend = Backend::Scalar,
+                                std::size_t reserve = 0) const;
+  [[nodiscard]] ScanStats count(const std::string &source, ErrorMode mode,
+                                Backend backend) const;
   [[nodiscard]] std::vector<Token> tokenize(std::string_view source) const;
 };
 

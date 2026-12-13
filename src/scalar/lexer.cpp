@@ -176,11 +176,23 @@ Match scalar(std::string_view rest) {
 } // namespace detail
 
 ScanResult LexicalAnalyzer::scan(std::string input, ErrorMode mode,
+                                 Backend backend, std::size_t reserve) const {
+  ScanResult result(std::move(input));
+  result.tokens_.reserve(reserve);
+  process<true>(result.source_, mode, backend, &result);
+  return result;
+}
+ScanStats LexicalAnalyzer::count(const std::string &source, ErrorMode mode,
                                  Backend backend) const {
+  return process<false>(source, mode, backend, nullptr);
+}
+template <bool store>
+ScanStats LexicalAnalyzer::process(const std::string &input, ErrorMode mode,
+                                   Backend backend, ScanResult *output) const {
+  ScanStats stats;
   if (input.size() > std::numeric_limits<std::uint32_t>::max())
     throw std::length_error("source exceeds 32-bit token offset range");
-  ScanResult result(std::move(input));
-  std::string_view source(result.source_);
+  std::string_view source(input);
   auto match = detail::scalar;
   if (backend == Backend::Dfa)
     match = detail::dfa;
@@ -235,18 +247,25 @@ ScanResult LexicalAnalyzer::scan(std::string input, ErrorMode mode,
         type = TokenType::Operator;
         break;
       }
-      result.tokens_.push_back({type, static_cast<std::uint32_t>(start),
-                                static_cast<std::uint32_t>(i - start)});
+      ++stats.tokens;
+      stats.keywords += type == TokenType::Keyword;
+      if constexpr (store)
+        output->tokens_.push_back({type, static_cast<std::uint32_t>(start),
+                                   static_cast<std::uint32_t>(i - start)});
     } catch (const Failure &failure) {
-      result.errors_.push_back(location.describe(source, failure));
+      ++stats.diagnostics;
+      if constexpr (store)
+        output->errors_.push_back(location.describe(source, failure));
       if (mode == ErrorMode::Stop)
         break;
       i = resume(source, start, failure);
     }
   }
-  result.tokens_.push_back(
-      {TokenType::End, static_cast<std::uint32_t>(source.size()), 0});
-  return result;
+  ++stats.tokens;
+  if constexpr (store)
+    output->tokens_.push_back(
+        {TokenType::End, static_cast<std::uint32_t>(source.size()), 0});
+  return stats;
 }
 
 std::vector<Token> LexicalAnalyzer::tokenize(std::string_view source) const {
