@@ -30,13 +30,34 @@ struct SpanToken {
   std::uint32_t length;
 };
 
+enum class ErrorMode { Stop, Recover };
+enum class ErrorKind {
+  Number,
+  InvalidByte,
+  UnterminatedLiteral,
+  Escape,
+  Character,
+  Comment
+};
+struct Diagnostic {
+  ErrorKind kind;
+  std::string_view message;
+  std::size_t offset, line, column;
+  std::string excerpt, caret;
+  bool operator==(const Diagnostic &) const = default;
+};
+
 class ScanResult {
+  std::vector<Diagnostic> errors_;
+
   friend class LexicalAnalyzer;
   std::string source_;
   std::vector<SpanToken> tokens_;
   explicit ScanResult(std::string source) : source_(std::move(source)) {}
 
 public:
+  std::span<const Diagnostic> diagnostics() const & noexcept { return errors_; }
+  std::span<const Diagnostic> diagnostics() const && = delete;
   [[nodiscard]] std::span<const SpanToken> tokens() const & noexcept {
     return tokens_;
   }
@@ -56,7 +77,8 @@ public:
                                                                 "while",
                                                                 "return"})
       : keywords_(std::move(keywords)) {}
-  [[nodiscard]] ScanResult scan(std::string source) const;
+  [[nodiscard]] ScanResult scan(std::string source,
+                                ErrorMode mode = ErrorMode::Stop) const;
   [[nodiscard]] std::vector<Token> tokenize(std::string_view source) const;
 };
 

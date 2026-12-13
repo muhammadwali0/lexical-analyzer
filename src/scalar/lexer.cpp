@@ -13,9 +13,61 @@ bool letter(char ch) {
 bool hex(char ch) {
   return digit(ch) || (ch >= 'a' && ch <= 'f') || (ch >= 'A' && ch <= 'F');
 }
-[[noreturn]] void error(std::size_t offset, std::string_view message) {
-  throw std::runtime_error(std::string(message) + " at position " +
-                           std::to_string(offset));
+struct Failure {
+  ErrorKind kind;
+  std::size_t offset;
+  std::string_view message;
+};
+
+struct Location {
+  std::size_t cursor = 0, line = 1, beginning = 0;
+  Diagnostic describe(std::string_view source, Failure failure) {
+    while (cursor < failure.offset) {
+      char ch = source[cursor++];
+      if (ch == '\r' || ch == '\n') {
+        if (ch != '\n' || cursor < 2 || source[cursor - 2] != '\r')
+          ++line;
+        beginning = cursor;
+      }
+    }
+    auto left = std::max(beginning, cursor - std::min(cursor, std::size_t{60}));
+    auto excerpt = source.substr(left, 120);
+    excerpt = excerpt.substr(0, excerpt.find_first_of("\r\n"));
+    std::string caret;
+    for (char ch : excerpt.substr(0, cursor - left))
+      caret += ch == '\t' ? '\t' : ' ';
+    caret += '^';
+    return {failure.kind,           failure.message,      cursor,          line,
+            cursor - beginning + 1, std::string(excerpt), std::move(caret)};
+  }
+};
+
+std::size_t resume(std::string_view source, std::size_t start,
+                   Failure failure) {
+  auto i = start + 1;
+  switch (failure.kind) {
+  case ErrorKind::Comment:
+    return source.size();
+  case ErrorKind::InvalidByte:
+    return i;
+  case ErrorKind::Number:
+    i = failure.offset;
+    if (i < source.size() && source[i] == '.')
+      ++i;
+    while (i < source.size() && (letter(source[i]) || digit(source[i])))
+      ++i;
+    return i;
+  default:
+    while (i < source.size() && source[i] != '\r' && source[i] != '\n') {
+      auto ch = source[i++];
+      if (ch == source[start])
+        break;
+      if (ch == '\\' && i < source.size() && source[i] != '\r' &&
+          source[i] != '\n')
+        ++i;
+    }
+    return i;
+  }
 }
 
 std::size_t number(std::string_view source, std::size_t start) {
@@ -30,14 +82,15 @@ std::size_t number(std::string_view source, std::size_t start) {
            (binary ? source[i] == '0' || source[i] == '1' : hex(source[i])))
       ++i;
     if (i == first)
-      error(i, "missing base-prefixed digits");
+      throw Failure{ErrorKind::Number, i, "missing base-prefixed digits"};
   } else {
     while (i < source.size() && digit(source[i]))
       ++i;
     if (i < source.size() && source[i] == '.') {
       auto point = i++;
       if (i == source.size() || !digit(source[i]))
-        error(point, "decimal point must be followed by a digit");
+        throw Failure{ErrorKind::Number, point,
+                      "decimal point must be followed by a digit"};
       while (i < source.size() && digit(source[i]))
         ++i;
     }
@@ -46,13 +99,13 @@ std::size_t number(std::string_view source, std::size_t start) {
       if (i < source.size() && (source[i] == '+' || source[i] == '-'))
         ++i;
       if (i == source.size() || !digit(source[i]))
-        error(i, "missing exponent digits");
+        throw Failure{ErrorKind::Number, i, "missing exponent digits"};
       while (i < source.size() && digit(source[i]))
         ++i;
     }
   }
   if (i < source.size() && (letter(source[i]) || digit(source[i])))
-    error(i, "invalid numeric suffix");
+    throw Failure{ErrorKind::Number, i, "invalid numeric suffix"};
   return i;
 }
 
@@ -62,20 +115,23 @@ std::size_t literal(std::string_view source, std::size_t start) {
   std::size_t units = 0;
   while (i < source.size() && source[i] != quote) {
     if (source[i] == '\n' || source[i] == '\r')
-      error(start, "unterminated literal");
+      throw Failure{ErrorKind::UnterminatedLiteral, start,
+                    "unterminated literal"};
     if (source[i] == '\\') {
       ++i;
       if (i == source.size() ||
           R"(nrt0\'")"sv.find(source[i]) == std::string_view::npos)
-        error(i - 1, "invalid escape sequence");
+        throw Failure{ErrorKind::Escape, i - 1, "invalid escape sequence"};
     }
     ++i;
     ++units;
   }
   if (i == source.size())
-    error(start, "unterminated literal");
+    throw Failure{ErrorKind::UnterminatedLiteral, start,
+                  "unterminated literal"};
   if (quote == '\'' && units != 1)
-    error(start, "character literal requires one byte or escape");
+    throw Failure{ErrorKind::Character, start,
+                  "character literal requires one byte or escape"};
   return i + 1;
 }
 constexpr std::string_view operators[] = {
@@ -83,58 +139,66 @@ constexpr std::string_view operators[] = {
     "/=",  "%=",  "&&", "||", "<<", ">>", "&=", "|=", "^=", "->"};
 } // namespace
 
-ScanResult LexicalAnalyzer::scan(std::string input) const {
+ScanResult LexicalAnalyzer::scan(std::string input, ErrorMode mode) const {
   if (input.size() > std::numeric_limits<std::uint32_t>::max())
     throw std::length_error("source exceeds 32-bit token offset range");
   ScanResult result(std::move(input));
   std::string_view source(result.source_);
+  Location location;
   std::size_t i = 0;
   while (i < source.size()) {
     const auto start = i;
-    const auto rest = source.substr(i);
-    const char ch = source[i++];
-    TokenType type;
-    if (" \t\r\n\v\f"sv.contains(ch))
-      continue;
-    if (rest.starts_with("//")) {
-      i = source.find_first_of("\r\n", i + 1);
-      if (i == source.npos)
-        break;
-      continue;
-    }
-    if (rest.starts_with("/*")) {
-      i = source.find("*/", i + 1);
-      if (i == source.npos)
-        error(start, "unterminated comment");
-      i += 2;
-      continue;
-    }
-    if (letter(ch)) {
-      while (i < source.size() && (letter(source[i]) || digit(source[i])))
-        ++i;
-      type = std::ranges::find(keywords_, source.substr(start, i - start)) ==
-                     keywords_.end()
-                 ? TokenType::Identifier
-                 : TokenType::Keyword;
-    } else if (digit(ch)) {
-      i = number(source, start);
-      type = TokenType::Number;
-    } else if (ch == '"' || ch == '\'') {
-      i = literal(source, start);
-      type = ch == '"' ? TokenType::String : TokenType::Character;
-    } else if ("(){}[];,"sv.contains(ch)) {
-      type = TokenType::Symbol;
-    } else if (R"(+-*/%=!<>&|^~\)"sv.contains(ch)) {
-      type = TokenType::Operator;
-      for (auto op : operators)
-        if (rest.starts_with(op)) {
-          i = start + op.size();
+    try {
+      const auto rest = source.substr(i);
+      const char ch = source[i++];
+      TokenType type;
+      if (" \t\r\n\v\f"sv.contains(ch))
+        continue;
+      if (rest.starts_with("//")) {
+        i = source.find_first_of("\r\n", i + 1);
+        if (i == source.npos)
           break;
-        }
-    } else
-      error(start, "invalid character");
-    result.tokens_.push_back({type, static_cast<std::uint32_t>(start),
-                              static_cast<std::uint32_t>(i - start)});
+        continue;
+      }
+      if (rest.starts_with("/*")) {
+        i = source.find("*/", i + 1);
+        if (i == source.npos)
+          throw Failure{ErrorKind::Comment, start, "unterminated comment"};
+        i += 2;
+        continue;
+      }
+      if (letter(ch)) {
+        while (i < source.size() && (letter(source[i]) || digit(source[i])))
+          ++i;
+        type = std::ranges::find(keywords_, source.substr(start, i - start)) ==
+                       keywords_.end()
+                   ? TokenType::Identifier
+                   : TokenType::Keyword;
+      } else if (digit(ch)) {
+        i = number(source, start);
+        type = TokenType::Number;
+      } else if (ch == '"' || ch == '\'') {
+        i = literal(source, start);
+        type = ch == '"' ? TokenType::String : TokenType::Character;
+      } else if ("(){}[];,"sv.contains(ch)) {
+        type = TokenType::Symbol;
+      } else if (R"(+-*/%=!<>&|^~\)"sv.contains(ch)) {
+        type = TokenType::Operator;
+        for (auto op : operators)
+          if (rest.starts_with(op)) {
+            i = start + op.size();
+            break;
+          }
+      } else
+        throw Failure{ErrorKind::InvalidByte, start, "invalid character"};
+      result.tokens_.push_back({type, static_cast<std::uint32_t>(start),
+                                static_cast<std::uint32_t>(i - start)});
+    } catch (const Failure &failure) {
+      result.errors_.push_back(location.describe(source, failure));
+      if (mode == ErrorMode::Stop)
+        break;
+      i = resume(source, start, failure);
+    }
   }
   result.tokens_.push_back(
       {TokenType::End, static_cast<std::uint32_t>(source.size()), 0});
@@ -143,6 +207,11 @@ ScanResult LexicalAnalyzer::scan(std::string input) const {
 
 std::vector<Token> LexicalAnalyzer::tokenize(std::string_view source) const {
   const auto result = scan(std::string(source));
+  if (!result.diagnostics().empty()) {
+    const auto &diagnostic = result.diagnostics().front();
+    throw std::runtime_error(std::string(diagnostic.message) + " at position " +
+                             std::to_string(diagnostic.offset));
+  }
   std::vector<Token> tokens;
   tokens.reserve(result.tokens().size() - 1);
   for (const auto token : result.tokens()) {
