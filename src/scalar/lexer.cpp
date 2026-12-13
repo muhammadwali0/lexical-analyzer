@@ -1,5 +1,6 @@
 #include "lexer/lexer.hpp"
 #include <algorithm>
+#include <limits>
 #include <stdexcept>
 
 namespace lexer {
@@ -82,8 +83,11 @@ constexpr std::string_view operators[] = {
     "/=",  "%=",  "&&", "||", "<<", ">>", "&=", "|=", "^=", "->"};
 } // namespace
 
-std::vector<Token> LexicalAnalyzer::tokenize(std::string_view source) const {
-  std::vector<Token> tokens;
+ScanResult LexicalAnalyzer::scan(std::string input) const {
+  if (input.size() > std::numeric_limits<std::uint32_t>::max())
+    throw std::length_error("source exceeds 32-bit token offset range");
+  ScanResult result(std::move(input));
+  std::string_view source(result.source_);
   std::size_t i = 0;
   while (i < source.size()) {
     const auto start = i;
@@ -129,7 +133,22 @@ std::vector<Token> LexicalAnalyzer::tokenize(std::string_view source) const {
         }
     } else
       error(start, "invalid character");
-    tokens.push_back({type, std::string(source.substr(start, i - start))});
+    result.tokens_.push_back({type, static_cast<std::uint32_t>(start),
+                              static_cast<std::uint32_t>(i - start)});
+  }
+  result.tokens_.push_back(
+      {TokenType::End, static_cast<std::uint32_t>(source.size()), 0});
+  return result;
+}
+
+std::vector<Token> LexicalAnalyzer::tokenize(std::string_view source) const {
+  const auto result = scan(std::string(source));
+  std::vector<Token> tokens;
+  tokens.reserve(result.tokens().size() - 1);
+  for (const auto token : result.tokens()) {
+    if (token.type == TokenType::End)
+      break;
+    tokens.push_back({token.type, std::string(result.lexeme(tokens.size()))});
   }
   return tokens;
 }

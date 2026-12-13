@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -13,12 +15,37 @@ enum class TokenType {
   Number,
   Symbol,
   String,
-  Character
+  Character,
+  End
 };
 
 struct Token {
   TokenType type;
   std::string lexeme;
+};
+
+struct SpanToken {
+  TokenType type;
+  std::uint32_t offset;
+  std::uint32_t length;
+};
+
+class ScanResult {
+  friend class LexicalAnalyzer;
+  std::string source_;
+  std::vector<SpanToken> tokens_;
+  explicit ScanResult(std::string source) : source_(std::move(source)) {}
+
+public:
+  [[nodiscard]] std::span<const SpanToken> tokens() const & noexcept {
+    return tokens_;
+  }
+  std::span<const SpanToken> tokens() const && = delete;
+  [[nodiscard]] std::string_view lexeme(std::size_t index) const & {
+    const auto token = tokens_.at(index);
+    return std::string_view(source_).substr(token.offset, token.length);
+  }
+  std::string_view lexeme(std::size_t) const && = delete;
 };
 
 class LexicalAnalyzer {
@@ -29,6 +56,7 @@ public:
                                                                 "while",
                                                                 "return"})
       : keywords_(std::move(keywords)) {}
+  [[nodiscard]] ScanResult scan(std::string source) const;
   [[nodiscard]] std::vector<Token> tokenize(std::string_view source) const;
 };
 
@@ -47,6 +75,8 @@ token_type_name(TokenType type) noexcept {
     return "STRING";
   case TokenType::Character:
     return "CHARACTER";
+  case TokenType::End:
+    return "EOF";
   case TokenType::Symbol:
     return "SYMBOL";
   }
