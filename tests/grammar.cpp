@@ -3,6 +3,24 @@
 
 int main() {
   lexer::LexicalAnalyzer scanner({"let"});
+  for (auto op : {"<<=", ">>=", "==", "!=", "<=", ">=", "++", "--", "+=",
+                  "-=",  "*=",  "/=", "%=", "&&", "||", "<<", ">>", "&=",
+                  "|=",  "^=",  "->", "+",  "-",  "*",  "/",  "%",  "=",
+                  "!",   "<",   ">",  "&",  "|",  "^",  "~",  "\\"}) {
+    auto result = scanner.scan(std::string(op) + ";");
+    if (result.tokens().size() != 3 ||
+        result.tokens()[0].type != lexer::TokenType::Operator ||
+        result.lexeme(0) != op || result.lexeme(1) != ";")
+      return 2;
+  }
+  for (auto escape : std::string_view(R"(nrt0\'")")) {
+    std::string literal = std::string("'\\") + escape + "'";
+    auto result = scanner.scan(literal);
+    if (result.tokens().size() != 2 ||
+        result.tokens()[0].type != lexer::TokenType::Character ||
+        result.lexeme(0) != literal)
+      return 3;
+  }
   const auto tokens =
       scanner.tokenize(R"(let _value9 <<= 0Xff /* skipped */ + 0b11 // rest
   2.34E-5 "two\nbytes" '\t' if)");

@@ -1,0 +1,1 @@
+if (a_long_identifier_crossing_the_vector_boundary == 0xff) return "test\n"; /* **/ '\t' // comment

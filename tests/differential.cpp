@@ -3,26 +3,8 @@
 #include <algorithm>
 #include <random>
 using namespace lexer;
-bool equivalent(const std::string &input) {
-  LexicalAnalyzer scanner;
-  for (auto mode : {ErrorMode::Recover, ErrorMode::Stop}) {
-    auto reference = scanner.scan(input, mode);
-    for (auto backend : {
-             Backend::Dfa,
-             Backend::Simd,
-#ifdef LEXER_COMPARISONS
-             Backend::Flex,
-             Backend::Re2c,
-#endif
-         }) {
-      auto candidate = scanner.scan(input, mode, backend);
-      if (!std::ranges::equal(reference.tokens(), candidate.tokens()) ||
-          !std::ranges::equal(reference.diagnostics(), candidate.diagnostics()))
-        return false;
-    }
-  }
-  return true;
-}
+#include "properties.hpp"
+using lexer::test::equivalent;
 int main() {
   for (int offset = 0; offset < 32; ++offset) {
     for (int length = 1; length <= 97; ++length) {
