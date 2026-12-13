@@ -1,0 +1,77 @@
+name: CI
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [g++-14, clang++-18]
+        comparisons: ['ON', 'OFF']
+    env:
+      CXX: ${{ matrix.compiler }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build flex re2c g++-14 clang-18
+      - run: cmake --preset release -DLEXER_COMPARISONS=${{ matrix.comparisons }} -DLEXER_BENCHMARKS=ON
+      - run: cmake --build --preset release --parallel 2
+      - run: ctest --preset release
+      - run: cmake --install build/release --prefix stage
+      - run: stage/bin/lexer compare
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-${{ matrix.compiler }}-comparisons-${{ matrix.comparisons }}
+          path: stage/
+  sanitizer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build flex re2c clang-18 libclang-rt-18-dev
+      - run: cmake --preset sanitize -DCMAKE_CXX_COMPILER=clang++-18 -DLEXER_COMPARISONS=ON -DLEXER_FUZZ=ON
+      - run: cmake --build --preset sanitize --parallel 2
+      - run: ctest --preset sanitize
+      - run: |
+          mkdir build/corpus
+          build/sanitize/fuzz_scan -seed=42 -max_total_time=60 build/corpus fuzz/seeds
+  quality:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y clang-tidy-18 ninja-build g++-14
+      - run: |
+          python3 -m venv build-tools
+          build-tools/bin/pip install clang-format==22.1.5 gcovr
+          git ls-files -z '*.cpp' '*.hpp' | xargs -0 build-tools/bin/clang-format --dry-run --Werror
+      - run: cmake --preset debug -DCMAKE_CXX_COMPILER=g++-14 -DCMAKE_CXX_FLAGS=--coverage -DLEXER_BENCHMARKS=ON
+      - run: cmake --build --preset debug --parallel 2
+      - run: clang-tidy-18 -p build/debug src/*/*.cpp cli/main.cpp benchmarks/measure.cpp
+      - run: ctest --preset debug
+      - run: build-tools/bin/gcovr --gcov-executable gcov-14 --filter src/ --filter cli/ --html-details coverage.html build/debug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: coverage*
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [linux, sanitizer, quality]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build g++-14
+      - run: |
+          cmake --preset release -DCMAKE_CXX_COMPILER=g++-14
+          cmake --build --preset release --parallel 2
+          ctest --preset release
+          cmake --install build/release --prefix stage
+          tar -czf minilang-linux-x86_64.tar.gz -C stage .
+          sha256sum minilang-linux-x86_64.tar.gz > SHA256SUMS
+      - run: gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes minilang-linux-x86_64.tar.gz SHA256SUMS
+        env:
+          GH_TOKEN: ${{ github.token }}

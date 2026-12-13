@@ -61,7 +61,7 @@ std::string dataset(std::string_view name, std::size_t target) {
 
 struct Counters {
 #ifdef __linux__
-  int descriptors[5];
+  int descriptors[5] = {-1, -1, -1, -1, -1};
   Counters() {
     int i = 0;
     for (auto event :
