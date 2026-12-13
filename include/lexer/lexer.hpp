@@ -25,11 +25,13 @@ struct Token {
 };
 
 struct SpanToken {
+  bool operator==(const SpanToken &) const = default;
   TokenType type;
   std::uint32_t offset;
   std::uint32_t length;
 };
 
+enum class Backend { Scalar, Dfa };
 enum class ErrorMode { Stop, Recover };
 enum class ErrorKind {
   Number,
@@ -78,7 +80,8 @@ public:
                                                                 "return"})
       : keywords_(std::move(keywords)) {}
   [[nodiscard]] ScanResult scan(std::string source,
-                                ErrorMode mode = ErrorMode::Stop) const;
+                                ErrorMode mode = ErrorMode::Stop,
+                                Backend backend = Backend::Scalar) const;
   [[nodiscard]] std::vector<Token> tokenize(std::string_view source) const;
 };
 

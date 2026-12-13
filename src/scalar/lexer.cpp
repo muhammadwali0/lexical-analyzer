@@ -1,4 +1,5 @@
 #include "lexer/lexer.hpp"
+#include "../core/match.hpp"
 #include <algorithm>
 #include <limits>
 #include <stdexcept>
@@ -138,59 +139,86 @@ constexpr std::string_view operators[] = {
     "<<=", ">>=", "==", "!=", "<=", ">=", "++", "--", "+=", "-=", "*=",
     "/=",  "%=",  "&&", "||", "<<", ">>", "&=", "|=", "^=", "->"};
 } // namespace
+namespace detail {
+Match scalar(std::string_view rest) {
+  auto ch = rest.front();
+  if (" \t\r\n\v\f"sv.contains(ch))
+    return {Action::Skip, 1};
+  if (rest.starts_with("//"))
+    return {Action::Skip, std::min(rest.size(), rest.find_first_of("\r\n", 2))};
+  if (rest.starts_with("/*")) {
+    auto end = rest.find("*/", 2);
+    if (end == rest.npos)
+      return {Action::OpenComment, rest.size()};
+    return {Action::Skip, end + 2};
+  }
+  if (letter(ch)) {
+    std::size_t i = 1;
+    while (i < rest.size() && (letter(rest[i]) || digit(rest[i])))
+      ++i;
+    return {Action::Word, i};
+  }
+  if (digit(ch))
+    return {Action::Numeric, 1};
+  if (ch == '"' || ch == '\'')
+    return {Action::Quote, 1};
+  if ("(){}[];,"sv.contains(ch))
+    return {Action::Symbol, 1};
+  if (R"(+-*/%=!<>&|^~\)"sv.contains(ch)) {
+    for (auto op : operators)
+      if (rest.starts_with(op))
+        return {Action::Operator, op.size()};
+    return {Action::Operator, 1};
+  }
+  return {Action::Invalid, 1};
+}
+} // namespace detail
 
-ScanResult LexicalAnalyzer::scan(std::string input, ErrorMode mode) const {
+ScanResult LexicalAnalyzer::scan(std::string input, ErrorMode mode,
+                                 Backend backend) const {
   if (input.size() > std::numeric_limits<std::uint32_t>::max())
     throw std::length_error("source exceeds 32-bit token offset range");
   ScanResult result(std::move(input));
   std::string_view source(result.source_);
+  auto match = backend == Backend::Dfa ? detail::dfa : detail::scalar;
   Location location;
   std::size_t i = 0;
   while (i < source.size()) {
     const auto start = i;
     try {
-      const auto rest = source.substr(i);
-      const char ch = source[i++];
+      using enum detail::Action;
+      auto token = match(source.substr(i));
+      i += token.length;
       TokenType type;
-      if (" \t\r\n\v\f"sv.contains(ch))
+      switch (token.action) {
+      case Skip:
         continue;
-      if (rest.starts_with("//")) {
-        i = source.find_first_of("\r\n", i + 1);
-        if (i == source.npos)
-          break;
-        continue;
-      }
-      if (rest.starts_with("/*")) {
-        i = source.find("*/", i + 1);
-        if (i == source.npos)
-          throw Failure{ErrorKind::Comment, start, "unterminated comment"};
-        i += 2;
-        continue;
-      }
-      if (letter(ch)) {
-        while (i < source.size() && (letter(source[i]) || digit(source[i])))
-          ++i;
-        type = std::ranges::find(keywords_, source.substr(start, i - start)) ==
-                       keywords_.end()
-                   ? TokenType::Identifier
-                   : TokenType::Keyword;
-      } else if (digit(ch)) {
+      case OpenComment:
+        throw Failure{ErrorKind::Comment, start, "unterminated comment"};
+      case Invalid:
+        throw Failure{ErrorKind::InvalidByte, start, "invalid character"};
+      case Word:
+        type =
+            std::ranges::find(keywords_, source.substr(start, token.length)) ==
+                    keywords_.end()
+                ? TokenType::Identifier
+                : TokenType::Keyword;
+        break;
+      case Numeric:
         i = number(source, start);
         type = TokenType::Number;
-      } else if (ch == '"' || ch == '\'') {
+        break;
+      case Quote:
         i = literal(source, start);
-        type = ch == '"' ? TokenType::String : TokenType::Character;
-      } else if ("(){}[];,"sv.contains(ch)) {
+        type = source[start] == '"' ? TokenType::String : TokenType::Character;
+        break;
+      case Symbol:
         type = TokenType::Symbol;
-      } else if (R"(+-*/%=!<>&|^~\)"sv.contains(ch)) {
+        break;
+      case Operator:
         type = TokenType::Operator;
-        for (auto op : operators)
-          if (rest.starts_with(op)) {
-            i = start + op.size();
-            break;
-          }
-      } else
-        throw Failure{ErrorKind::InvalidByte, start, "invalid character"};
+        break;
+      }
       result.tokens_.push_back({type, static_cast<std::uint32_t>(start),
                                 static_cast<std::uint32_t>(i - start)});
     } catch (const Failure &failure) {
