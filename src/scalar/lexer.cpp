@@ -1,112 +1,136 @@
 #include "lexer/lexer.hpp"
-#include <cctype>
+#include <algorithm>
 #include <stdexcept>
-#include <unordered_set>
-#include <utility>
+
 namespace lexer {
 namespace {
-const std::unordered_set<std::string> keywords_{"if", "else", "while",
-                                                "return"};
-
-[[nodiscard]] static bool is_single_operator(char ch) noexcept {
-  return ch == '+' || ch == '-' || ch == '*' || ch == '\\';
+using namespace std::string_view_literals;
+bool digit(char ch) { return ch >= '0' && ch <= '9'; }
+bool letter(char ch) {
+  return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || ch == '_';
+}
+bool hex(char ch) {
+  return digit(ch) || (ch >= 'a' && ch <= 'f') || (ch >= 'A' && ch <= 'F');
+}
+[[noreturn]] void error(std::size_t offset, std::string_view message) {
+  throw std::runtime_error(std::string(message) + " at position " +
+                           std::to_string(offset));
 }
 
-[[nodiscard]] static bool is_symbol(char ch) noexcept {
-  return ch == '(' || ch == ')' || ch == ';' || ch == '{' || ch == '}';
+std::size_t number(std::string_view source, std::size_t start) {
+  auto i = start;
+  const auto rest = source.substr(i);
+  if (rest.starts_with("0x") || rest.starts_with("0X") ||
+      rest.starts_with("0b") || rest.starts_with("0B")) {
+    const bool binary = source[i + 1] == 'b' || source[i + 1] == 'B';
+    i += 2;
+    const auto first = i;
+    while (i < source.size() &&
+           (binary ? source[i] == '0' || source[i] == '1' : hex(source[i])))
+      ++i;
+    if (i == first)
+      error(i, "missing base-prefixed digits");
+  } else {
+    while (i < source.size() && digit(source[i]))
+      ++i;
+    if (i < source.size() && source[i] == '.') {
+      auto point = i++;
+      if (i == source.size() || !digit(source[i]))
+        error(point, "decimal point must be followed by a digit");
+      while (i < source.size() && digit(source[i]))
+        ++i;
+    }
+    if (i < source.size() && (source[i] == 'e' || source[i] == 'E')) {
+      ++i;
+      if (i < source.size() && (source[i] == '+' || source[i] == '-'))
+        ++i;
+      if (i == source.size() || !digit(source[i]))
+        error(i, "missing exponent digits");
+      while (i < source.size() && digit(source[i]))
+        ++i;
+    }
+  }
+  if (i < source.size() && (letter(source[i]) || digit(source[i])))
+    error(i, "invalid numeric suffix");
+  return i;
 }
 
-[[nodiscard]] static std::runtime_error
-lexical_error(std::string_view source, std::size_t position,
-              std::string_view message) {
-  const char bad = position < source.size() ? source[position] : '?';
-  return std::runtime_error(std::string{message} + " at position " +
-                            std::to_string(position) + " near '" + bad + "'");
+std::size_t literal(std::string_view source, std::size_t start) {
+  const auto quote = source[start];
+  auto i = start + 1;
+  std::size_t units = 0;
+  while (i < source.size() && source[i] != quote) {
+    if (source[i] == '\n' || source[i] == '\r')
+      error(start, "unterminated literal");
+    if (source[i] == '\\') {
+      ++i;
+      if (i == source.size() ||
+          R"(nrt0\'")"sv.find(source[i]) == std::string_view::npos)
+        error(i - 1, "invalid escape sequence");
+    }
+    ++i;
+    ++units;
+  }
+  if (i == source.size())
+    error(start, "unterminated literal");
+  if (quote == '\'' && units != 1)
+    error(start, "character literal requires one byte or escape");
+  return i + 1;
 }
+constexpr std::string_view operators[] = {
+    "<<=", ">>=", "==", "!=", "<=", ">=", "++", "--", "+=", "-=", "*=",
+    "/=",  "%=",  "&&", "||", "<<", ">>", "&=", "|=", "^=", "->"};
 } // namespace
-[[nodiscard]] std::vector<Token>
-LexicalAnalyzer::tokenize(std::string_view source) const {
-  std::vector<Token> tokens;
-  tokens.reserve(source.size() / 2 + 1);
 
+std::vector<Token> LexicalAnalyzer::tokenize(std::string_view source) const {
+  std::vector<Token> tokens;
   std::size_t i = 0;
   while (i < source.size()) {
-    const unsigned char current = static_cast<unsigned char>(source[i]);
-
-    if (std::isspace(current)) {
-      ++i;
+    const auto start = i;
+    const auto rest = source.substr(i);
+    const char ch = source[i++];
+    TokenType type;
+    if (" \t\r\n\v\f"sv.contains(ch))
+      continue;
+    if (rest.starts_with("//")) {
+      i = source.find_first_of("\r\n", i + 1);
+      if (i == source.npos)
+        break;
       continue;
     }
-
-    if (std::isalpha(current)) {
-      const std::size_t start = i++;
-      while (i < source.size()) {
-        const unsigned char ch = static_cast<unsigned char>(source[i]);
-        if (!std::isalnum(ch)) {
+    if (rest.starts_with("/*")) {
+      i = source.find("*/", i + 1);
+      if (i == source.npos)
+        error(start, "unterminated comment");
+      i += 2;
+      continue;
+    }
+    if (letter(ch)) {
+      while (i < source.size() && (letter(source[i]) || digit(source[i])))
+        ++i;
+      type = std::ranges::find(keywords_, source.substr(start, i - start)) ==
+                     keywords_.end()
+                 ? TokenType::Identifier
+                 : TokenType::Keyword;
+    } else if (digit(ch)) {
+      i = number(source, start);
+      type = TokenType::Number;
+    } else if (ch == '"' || ch == '\'') {
+      i = literal(source, start);
+      type = ch == '"' ? TokenType::String : TokenType::Character;
+    } else if ("(){}[];,"sv.contains(ch)) {
+      type = TokenType::Symbol;
+    } else if (R"(+-*/%=!<>&|^~\)"sv.contains(ch)) {
+      type = TokenType::Operator;
+      for (auto op : operators)
+        if (rest.starts_with(op)) {
+          i = start + op.size();
           break;
         }
-        ++i;
-      }
-
-      std::string lexeme{source.substr(start, i - start)};
-      const TokenType type = keywords_.contains(lexeme) ? TokenType::Keyword
-                                                        : TokenType::Identifier;
-      tokens.push_back({type, std::move(lexeme)});
-      continue;
-    }
-
-    if (std::isdigit(current)) {
-      const std::size_t start = i++;
-      while (i < source.size() &&
-             std::isdigit(static_cast<unsigned char>(source[i]))) {
-        ++i;
-      }
-
-      if (i < source.size() && source[i] == '.') {
-        if (i + 1 >= source.size() ||
-            !std::isdigit(static_cast<unsigned char>(source[i + 1]))) {
-          throw lexical_error(source, i,
-                              "decimal point must be followed by a digit");
-        }
-        ++i; // consume '.'
-        while (i < source.size() &&
-               std::isdigit(static_cast<unsigned char>(source[i]))) {
-          ++i;
-        }
-      }
-
-      tokens.push_back(
-          {TokenType::Number, std::string{source.substr(start, i - start)}});
-      continue;
-    }
-
-    // Longest match: recognize == before =.
-    if (source[i] == '=') {
-      if (i + 1 < source.size() && source[i + 1] == '=') {
-        tokens.push_back({TokenType::Operator, "=="});
-        i += 2;
-      } else {
-        tokens.push_back({TokenType::Operator, "="});
-        ++i;
-      }
-      continue;
-    }
-
-    if (is_single_operator(source[i])) {
-      tokens.push_back({TokenType::Operator, std::string(1, source[i])});
-      ++i;
-      continue;
-    }
-
-    if (is_symbol(source[i])) {
-      tokens.push_back({TokenType::Symbol, std::string(1, source[i])});
-      ++i;
-      continue;
-    }
-
-    throw lexical_error(source, i, "invalid character");
+    } else
+      error(start, "invalid character");
+    tokens.push_back({type, std::string(source.substr(start, i - start))});
   }
-
   return tokens;
 }
 } // namespace lexer

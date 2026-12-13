@@ -2,10 +2,19 @@
 
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace lexer {
-enum class TokenType { Keyword, Identifier, Operator, Number, Symbol };
+enum class TokenType {
+  Keyword,
+  Identifier,
+  Operator,
+  Number,
+  Symbol,
+  String,
+  Character
+};
 
 struct Token {
   TokenType type;
@@ -13,7 +22,13 @@ struct Token {
 };
 
 class LexicalAnalyzer {
+  std::vector<std::string> keywords_;
+
 public:
+  explicit LexicalAnalyzer(std::vector<std::string> keywords = {"if", "else",
+                                                                "while",
+                                                                "return"})
+      : keywords_(std::move(keywords)) {}
   [[nodiscard]] std::vector<Token> tokenize(std::string_view source) const;
 };
 
@@ -28,6 +43,10 @@ token_type_name(TokenType type) noexcept {
     return "OPERATOR";
   case TokenType::Number:
     return "NUMBER";
+  case TokenType::String:
+    return "STRING";
+  case TokenType::Character:
+    return "CHARACTER";
   case TokenType::Symbol:
     return "SYMBOL";
   }
