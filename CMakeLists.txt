@@ -2,6 +2,36 @@ cmake_minimum_required(VERSION 3.25)
 project(MiniLangLexer VERSION 0.2.0 LANGUAGES CXX)
 include(CheckCXXCompilerFlag)
 check_cxx_compiler_flag("-std=c++2c" LEXER_HAS_CXX2C)
+include(CheckCXXSourceCompiles)
+if(LEXER_HAS_CXX2C)
+  set(CMAKE_REQUIRED_FLAGS "-std=c++2c")
+else()
+  set(CMAKE_REQUIRED_FLAGS "-std=c++23")
+endif()
+check_cxx_source_compiles([=[
+  #include <algorithm>
+  #include <span>
+  #include <string_view>
+  constexpr std::string_view word = "while";
+  static_assert(word.contains('w'));
+  int main() {
+    std::span<const char> bytes(word.data(), word.size());
+    return std::ranges::find(bytes, 'w') == bytes.end();
+  }
+]=] LEXER_HAS_REQUIRED_FEATURES)
+unset(CMAKE_REQUIRED_FLAGS)
+if(NOT LEXER_HAS_REQUIRED_FEATURES)
+  message(FATAL_ERROR "The scanner requires string_view::contains, span, and ranges::find")
+endif()
+
+option(LEXER_SANITIZERS "Instrument library, CLI and tests with ASan and UBSan" OFF)
+if(LEXER_SANITIZERS)
+  if(NOT CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    message(FATAL_ERROR "Sanitizer builds require GCC or Clang")
+  endif()
+  add_compile_options(-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
+  add_link_options(-fsanitize=address,undefined)
+endif()
 add_library(minilang src/scalar/lexer.cpp)
 target_compile_features(minilang PUBLIC cxx_std_23)
 if(LEXER_HAS_CXX2C)
