@@ -2,6 +2,7 @@
 #include "../core/match.hpp"
 #include <algorithm>
 #include <limits>
+#include <optional>
 #include <stdexcept>
 
 namespace lexer {
@@ -185,13 +186,24 @@ ScanResult LexicalAnalyzer::scan(std::string input, ErrorMode mode,
     match = detail::dfa;
   if (backend == Backend::Simd || backend == Backend::Automatic)
     match = detail::simd(true);
+#ifdef LEXER_COMPARISONS
+  std::optional<detail::FlexScanner> flex;
+  if (backend == Backend::Flex)
+    flex.emplace(source);
+  if (backend == Backend::Re2c)
+    match = detail::re2cMatch;
+#endif
   Location location;
   std::size_t i = 0;
   while (i < source.size()) {
     const auto start = i;
     try {
       using enum detail::Action;
-      auto token = match(source.substr(i));
+      auto token =
+#ifdef LEXER_COMPARISONS
+          flex ? flex->next(i) :
+#endif
+               match(source.substr(i));
       i += token.length;
       TokenType type;
       switch (token.action) {

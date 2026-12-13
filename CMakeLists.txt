@@ -67,3 +67,16 @@ endif()
 install(TARGETS minilang lexer EXPORT MiniLangTargets)
 install(DIRECTORY include/ DESTINATION include)
 install(EXPORT MiniLangTargets NAMESPACE MiniLang:: DESTINATION lib/cmake/MiniLang)
+
+option(LEXER_COMPARISONS "Build Flex and re2c reference scanners" OFF)
+if(LEXER_COMPARISONS)
+  find_package(FLEX REQUIRED)
+  find_program(RE2C_EXECUTABLE re2c REQUIRED)
+  flex_target(reference comparisons/flex/scanner.l ${CMAKE_CURRENT_BINARY_DIR}/flex.cpp)
+  add_custom_command(OUTPUT re2c.cpp
+    COMMAND ${RE2C_EXECUTABLE} -o re2c.cpp ${CMAKE_CURRENT_SOURCE_DIR}/comparisons/re2c/scanner.re
+    DEPENDS comparisons/re2c/scanner.re VERBATIM)
+  target_sources(minilang PRIVATE ${FLEX_reference_OUTPUTS} re2c.cpp)
+  target_include_directories(minilang PRIVATE src/core)
+  target_compile_definitions(minilang PUBLIC LEXER_COMPARISONS)
+endif()

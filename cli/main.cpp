@@ -72,9 +72,12 @@ void demo() {
 
 namespace {
 constexpr std::pair<std::string_view, Backend> backends[] = {
-    {"scalar", Backend::Scalar},
-    {"dfa", Backend::Dfa},
-    {"simd", Backend::Simd}};
+    {"scalar", Backend::Scalar}, {"dfa", Backend::Dfa},
+    {"simd", Backend::Simd},
+#ifdef LEXER_COMPARISONS
+    {"flex", Backend::Flex},     {"re2c", Backend::Re2c},
+#endif
+};
 Backend parseBackend(std::string_view name) {
   if (name == "auto")
     return Backend::Automatic;
@@ -190,7 +193,11 @@ int compare(const std::string &source) {
 int run(int argc, char **argv) {
   const std::string_view command = argc > 1 ? argv[1] : "--help";
   if (command == "--help") {
-    std::cout << "lexer tokenize [FILE|-] [--backend auto|scalar|dfa|simd] "
+    std::cout << "lexer tokenize [FILE|-] [--backend auto|scalar|dfa|simd"
+#ifdef LEXER_COMPARISONS
+                 "|flex|re2c"
+#endif
+                 "] "
                  "[--format text|json] [--recover]\n"
                  "lexer compare [FILE|-]\nlexer benchmark\nlexer demo\nlexer "
                  "--version\n"

@@ -7,7 +7,14 @@ bool equivalent(const std::string &input) {
   LexicalAnalyzer scanner;
   for (auto mode : {ErrorMode::Recover, ErrorMode::Stop}) {
     auto reference = scanner.scan(input, mode);
-    for (auto backend : {Backend::Dfa, Backend::Simd}) {
+    for (auto backend : {
+             Backend::Dfa,
+             Backend::Simd,
+#ifdef LEXER_COMPARISONS
+             Backend::Flex,
+             Backend::Re2c,
+#endif
+         }) {
       auto candidate = scanner.scan(input, mode, backend);
       if (!std::ranges::equal(reference.tokens(), candidate.tokens()) ||
           !std::ranges::equal(reference.diagnostics(), candidate.diagnostics()))
