@@ -1,222 +1,108 @@
-<div align="center">
+# MiniLang lexical analyzer
 
-# MiniLang Lexical Analyzer
+[![CI](https://github.com/muhammadwali0/lexical-analyzer/actions/workflows/ci.yml/badge.svg)](https://github.com/muhammadwali0/lexical-analyzer/actions/workflows/ci.yml)
+[![MIT license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-**A deterministic lexical analyzer for a small programming language, implemented from scratch in modern C++26.**
+MiniLang is a C++ library and command-line tool for comparing lexical analysis strategies on a small byte-oriented language. It produces token spans, reports malformed input with source locations, and lets you compare five scanners on the same text.
 
-<p>
-  <img src="https://img.shields.io/badge/C%2B%2B-26-00599C?style=for-the-badge&logo=cplusplus&logoColor=white" alt="C++26" />
-  <img src="https://img.shields.io/badge/Automata-DFA-6f42c1?style=for-the-badge" alt="DFA" />
-  <img src="https://img.shields.io/badge/Build-Passing-2ea44f?style=for-the-badge" alt="Build Passing" />
-  <img src="https://img.shields.io/badge/Dependencies-None-444444?style=for-the-badge" alt="No Dependencies" />
-</p>
+## Build and install
 
-<sub>Finite automata · token recognition · longest-match scanning · lexical error detection · performance benchmarking</sub>
+Use CMake 3.25+, Ninja and a recent GCC or Clang with a C++23 standard library. CMake probes C++26 draft mode and the library features the scanner uses. C++23 is the fallback. Python 3 enables CLI integration tests.
 
-<br />
-
-<a href="#overview">Overview</a> •
-<a href="#language-specification">Language</a> •
-<a href="#recognition-model">Model</a> •
-<a href="#build-and-run">Build</a> •
-<a href="#example">Example</a> •
-<a href="#performance">Performance</a>
-
-</div>
-
----
-
-## Overview
-
-This project implements a **lexical analyzer (lexer)** for a compact programming language. The analyzer reads source text from left to right, groups characters into lexemes, classifies each lexeme, and emits a token stream in the same order as the source program.
-
-The scanner is written directly in C++ rather than delegating tokenization to a regular-expression library. Recognition is performed with deterministic, automata-style state transitions and explicit character tests, making the relationship between **regular languages, finite automata, and lexical analysis** visible in the implementation.
-
-### Highlights
-
-- Written in **C++26** with no third-party dependencies.
-- Recognizes keywords, identifiers, operators, numbers, and special symbols.
-- Distinguishes reserved words from identifiers after identifier recognition.
-- Applies **longest-match** handling so `==` is recognized before `=`.
-- Supports integer and floating-point numeric tokens.
-- Rejects malformed floating-point literals and unsupported characters with useful positions.
-- Includes multiple functional test cases and an integrated timing benchmark.
-- Uses `std::string_view`, `std::unordered_set::contains`, strong token types, and exception-based lexical error reporting.
-
----
-
-## Language Specification
-
-| Token class | Recognized form | Examples |
-|---|---|---|
-| **Keyword** | `if`, `else`, `while`, `return` | `if`, `return` |
-| **Identifier** | Starts with a letter, followed by letters or digits | `x`, `count1`, `value2` |
-| **Operator** | `+`, `-`, `*`, `\`, `=`, `==` | `+`, `==` |
-| **Number** | Integer or decimal number | `123`, `3.14` |
-| **Symbol** | `(`, `)`, `;`, `{`, `}` | `(`, `;`, `}` |
-
-The core token patterns can be expressed as:
-
-```text
-IDENTIFIER  = LETTER (LETTER | DIGIT)*
-NUMBER      = DIGIT+ ('.' DIGIT+)?
-KEYWORD     = if | else | while | return
-OPERATOR    = + | - | * | \ | = | ==
-SYMBOL      = ( | ) | ; | { | }
+```sh
+cmake --preset release
+cmake --build --preset release
+ctest --preset release
+cmake --install build/release --prefix "$HOME/.local"
+echo 'return 42;' | build/release/lexer tokenize -
 ```
 
-> **Keyword precedence:** a word is first scanned using the identifier pattern. The completed lexeme is then checked against the reserved-keyword set. For example, `if` becomes a keyword while `ifx` remains an identifier.
+```text
+0   KEYWORD   "return"
+7   NUMBER    "42"
+9   SYMBOL    ";"
+11  EOF       ""
+```
 
----
+The newline from echo counts toward the EOF offset.
 
-## Recognition Model
+## Command line
 
-The implementation follows a deterministic scan: at each source position, the current character determines which recognizer is entered. Each recognizer consumes the **longest valid lexeme** before returning control to the main scan loop.
+```sh
+lexer tokenize input.txt --backend dfa
+lexer tokenize input.txt --format json --recover
+lexer compare input.txt
+lexer benchmark
+lexer --help
+```
+
+The installed commands assume the installation's bin directory is on PATH. Compare checks token streams and diagnostics. Benchmark runs the original owning-token timing loop. The research driver below measures all backends. [CLI reference](docs/cli.md)
+
+## Grammar
+
+ASCII identifiers begin with a letter or underscore and may contain digits. The default keywords are `if`, `else`, `while` and `return`. Numbers include decimal integers, fractions, scientific notation, hexadecimal and binary integers. A decimal point requires a digit on both sides. Single quotes enclose one byte or escape. Double quotes enclose strings. Operators use longest match. Whitespace and line and block comments are skipped. MiniLang defines its own syntax independently of the C++ language used to implement it. [Complete grammar](docs/grammar.md)
+
+## Architecture
 
 ```mermaid
 flowchart LR
-    A([Start / Next Character]) --> B{Character class?}
-    B -->|Whitespace| A
-    B -->|Letter| C[Identifier state]
-    C --> C1{Reserved word?}
-    C1 -->|Yes| K[KEYWORD]
-    C1 -->|No| I[IDENTIFIER]
-    B -->|Digit| N[Integer state]
-    N -->|Dot + digit| F[Float state]
-    N --> NUM[NUMBER]
-    F --> NUM
-    B -->|=| E{Next is = ?}
-    E -->|Yes| EQ[OPERATOR ==]
-    E -->|No| ASG[OPERATOR =]
-    B -->|Other operator| OP[OPERATOR]
-    B -->|Special character| S[SYMBOL]
-    B -->|Anything else| X[Lexical Error]
-    K --> A
-    I --> A
-    NUM --> A
-    EQ --> A
-    ASG --> A
-    OP --> A
-    S --> A
+  Input[Source buffer] --> Choice{Backend}
+  Choice --> Scalar
+  Choice --> DFA
+  Choice --> SIMD
+  Choice --> Flex
+  Choice --> re2c
+  Scalar & DFA & SIMD & Flex & re2c --> Rules[Literal validation and keyword lookup]
+  Rules --> Output[Token spans or counts]
+  Rules --> Errors[Diagnostics and recovery]
 ```
 
-### Scanner flow
+| Backend | Recognition | Requirements |
+| --- | --- | --- |
+| scalar | Character tests and direct loops | Core |
+| dfa | Compile-time table with byte transitions | Core |
+| simd | Vectorized identifier runs with byte tails | SSE2 or AVX2, scalar fallback |
+| flex | Generated reentrant scanner with mutable copy | Optional Flex and re2c build |
+| re2c | Generated direct code over source bytes | Optional Flex and re2c build |
 
-1. Ignore whitespace.
-2. If a letter is found, consume all following letters/digits and classify the completed lexeme as a keyword or identifier.
-3. If a digit is found, consume the integer part and optionally a valid decimal part.
-4. Check `==` before `=` to preserve the longest-match rule.
-5. Recognize the remaining single-character operators and symbols.
-6. Report a lexical error when no valid token begins at the current position.
+Automatic dispatch selects AVX2, SSE2 or scalar according to CPU capabilities. The optional comparison build enables both generated scanners. [Architecture and build flags](docs/architecture.md)
 
----
-
-## Project Structure
-
-```text
-.
-├── README.md
-└── lexical_analyzer_cpp26.cpp
-```
-
-`lexical_analyzer_cpp26.cpp` contains the token model, lexical analyzer, output helpers, demonstration cases, error cases, and benchmark driver.
-
----
-
-## Build and Run
-
-### Requirements
-
-A compiler with **C++26 / C++2c** support is required. The project has been verified with **GCC 14.2.0**.
-
-### Linux / macOS
-
-```bash
-g++ -std=c++2c -O2 -Wall -Wextra -pedantic lexical_analyzer_cpp26.cpp -o lexer
-./lexer
-```
-
-### Windows (GCC / MinGW)
-
-```powershell
-g++ -std=c++2c -O2 -Wall -Wextra -pedantic lexical_analyzer_cpp26.cpp -o lexer.exe
-.\lexer.exe
-```
-
-The source intentionally contains a compile-time check for the selected language mode. If the compiler is not running in post-C++23 mode, compilation stops with a clear message.
-
----
-
-## Example
-
-Given the input:
-
-```text
-if (x == 10) return y + z;
-```
-
-The analyzer produces:
-
-```text
-[KEYWORD: if]
-[SYMBOL: (]
-[IDENTIFIER: x]
-[OPERATOR: ==]
-[NUMBER: 10]
-[SYMBOL: )]
-[KEYWORD: return]
-[IDENTIFIER: y]
-[OPERATOR: +]
-[IDENTIFIER: z]
-[SYMBOL: ;]
-```
-
-The executable also demonstrates cases involving `while`, floating-point numbers, assignment, keyword-prefix identifiers such as `ifx`, malformed decimals, and invalid characters.
-
-### Using the analyzer from code
+## Library
 
 ```cpp
-LexicalAnalyzer lexer;
-auto tokens = lexer.tokenize("while (count1 == 3.14) { count1 = count1 + 1; }");
-print_tokens(tokens);
+#include "lexer/lexer.hpp"
+#include <iostream>
+
+int main() {
+  lexer::LexicalAnalyzer scanner;
+  auto result = scanner.scan("return 42;", lexer::ErrorMode::Recover,
+                             lexer::Backend::Automatic);
+  for (std::size_t i = 0; i < result.tokens().size(); ++i)
+    std::cout << lexer::token_type_name(result.tokens()[i].type) << ' '
+              << result.lexeme(i) << '\n';
+  return result.diagnostics().empty() ? 0 : 1;
+}
 ```
 
----
+Link the installed package with `find_package(MiniLang CONFIG REQUIRED)` and `target_link_libraries(app PRIVATE MiniLang::minilang)`. Keep the result alive while reading views. Pass an rvalue string to transfer the input buffer. [API and lifetimes](docs/api.md) · [Optimization notes](docs/optimization.md)
 
-## Error Handling
+## Pilot measurements
 
-The lexer deliberately rejects input that does not belong to the defined lexical language. For example:
+Median MB/s including span storage for seven repetitions at a 64 KiB target on an Intel Core i7-8665U with GCC 16.2.1. These synthetic workloads exercise different paths on one machine.
 
-```text
-x = 3.;
-```
+| Input | Scalar | DFA | SIMD | Flex | re2c |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Mixed | 49.8 | 72.2 | 54.6 | 36.1 | 72.5 |
+| Identifiers | 187.0 | 123.9 | 330.7 | 55.6 | 259.5 |
+| Numbers | 66.8 | 84.2 | 53.5 | 58.3 | 76.2 |
 
-produces a lexical error because the decimal point is not followed by a digit. Likewise, an unsupported character such as `@` is reported together with its source position rather than being silently ignored.
+![Span emission throughput](benchmarks/results/spans.png)
+![Counting throughput](benchmarks/results/count.png)
 
----
+The study examines workload sensitivity, branch misses, scaling and the cost of copying lexemes. To reproduce the pilot, build with comparisons and benchmarks enabled, run the seeded matrix and regenerate the charts. [Reproduction commands](docs/benchmarking.md) · [Research report](research/README.md) · [Raw CSV](benchmarks/results/raw.csv)
 
-## Performance
+## Compatibility and limits
 
-For an input of length **n**, the main scanner advances monotonically through the source string. Each character is examined a constant number of times, giving the recognition pass an expected time complexity of:
+Linux x86-64 is the tested platform. Other architectures use portable scalar recognition for the SIMD selection. Linux provides the hardware counters when permissions permit. Source offsets are limited to 32 bits and Flex accepts up to INT_MAX minus two bytes. Locations count bytes. JSON represents arbitrary bytes using Latin-1 code points. Large custom keyword sets incur linear searches.
 
-<div align="center">
-
-**O(n)** time · **O(t)** token-output space
-
-</div>
-
-where **t** is the total size of the emitted token stream. The executable includes a benchmark that generates increasingly large source programs and reports:
-
-```text
-Lines,Characters,Tokens,Time_ms
-```
-
-Each benchmark size is executed multiple times and the best measured duration is retained to reduce scheduler noise.
-
----
-
-<div align="center">
-
-### Built with C++26 · Powered by deterministic recognition
-
-</div>
+[Testing and fuzzing](docs/testing.md) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [MIT license](LICENSE)
