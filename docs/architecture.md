@@ -19,3 +19,9 @@ The DFA builds 64 rows of 256 byte-sized state indices at compile time. Input by
 | Block | Star enters Star, other bytes loop | Unterminated comment at EOF |
 | Star | Slash enters Closed, star loops, others return to Block | Unterminated comment at EOF |
 | Closed | No outgoing edges | Skip |
+
+## SIMD identifier scanning
+
+Pass `Backend::Simd` or `Backend::Automatic` as the third argument to scan. On x86 with GCC or Clang the dispatcher tests CPU support once per input. It prefers AVX2, then SSE2, and otherwise selects scalar recognition. Other architectures use the scalar path. Function-local target attributes isolate the two instruction sets.
+
+The scanner checks the first byte for a letter or underscore. Other token classes use scalar recognition. For identifiers it folds case with bit 5 for the letter comparison and checks digits and underscores on the original bytes. Inverting the validity mask and counting trailing zeros locates the first delimiter. The AVX2 path consumes complete 32-byte chunks, then the SSE2 loop consumes complete 16-byte chunks. Each unaligned load requires at least its full width of remaining input. The final partial chunk uses byte comparisons.

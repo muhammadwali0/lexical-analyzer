@@ -15,5 +15,8 @@ struct Match {
   Action action;
   std::size_t length;
 };
+using Matcher = Match (*)(std::string_view);
+Match scalar(std::string_view input);
+Matcher simd(bool allowAvx);
 Match dfa(std::string_view input);
 } // namespace lexer::detail

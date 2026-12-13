@@ -180,7 +180,11 @@ ScanResult LexicalAnalyzer::scan(std::string input, ErrorMode mode,
     throw std::length_error("source exceeds 32-bit token offset range");
   ScanResult result(std::move(input));
   std::string_view source(result.source_);
-  auto match = backend == Backend::Dfa ? detail::dfa : detail::scalar;
+  auto match = detail::scalar;
+  if (backend == Backend::Dfa)
+    match = detail::dfa;
+  if (backend == Backend::Simd || backend == Backend::Automatic)
+    match = detail::simd(true);
   Location location;
   std::size_t i = 0;
   while (i < source.size()) {

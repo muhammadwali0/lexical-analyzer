@@ -31,7 +31,7 @@ struct SpanToken {
   std::uint32_t length;
 };
 
-enum class Backend { Scalar, Dfa };
+enum class Backend { Scalar, Dfa, Simd, Automatic };
 enum class ErrorMode { Stop, Recover };
 enum class ErrorKind {
   Number,
