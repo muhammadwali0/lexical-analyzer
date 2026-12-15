@@ -1,6 +1,7 @@
 #include "lexer/lexer.hpp"
 #include "../core/match.hpp"
 #include <algorithm>
+#include <array>
 #include <limits>
 #include <optional>
 #include <stdexcept>
@@ -136,9 +137,20 @@ std::size_t literal(std::string_view source, std::size_t start) {
                   "character literal requires one byte or escape"};
   return i + 1;
 }
-constexpr std::string_view operators[] = {
-    "<<=", ">>=", "==", "!=", "<=", ">=", "++", "--", "+=", "-=", "*=",
-    "/=",  "%=",  "&&", "||", "<<", ">>", "&=", "|=", "^=", "->"};
+// Only the two shift operators can extend to a third byte.
+constexpr auto continuations = []() consteval {
+  std::array<std::string_view, 128> next{};
+  for (auto ch : "=!*/%^"sv)
+    next[ch] = "=";
+
+  next['+'] = "+=";
+  next['-'] = "-=>";
+  next['&'] = "&=";
+  next['|'] = "|=";
+  next['<'] = "<=";
+  next['>'] = ">=";
+  return next;
+}();
 } // namespace
 namespace detail {
 Match scalar(std::string_view rest) {
@@ -166,9 +178,13 @@ Match scalar(std::string_view rest) {
   if ("(){}[];,"sv.contains(ch))
     return {Action::Symbol, 1};
   if (R"(+-*/%=!<>&|^~\)"sv.contains(ch)) {
-    for (auto op : operators)
-      if (rest.starts_with(op))
-        return {Action::Operator, op.size()};
+    if (rest.size() >= 2 &&
+        continuations[static_cast<unsigned char>(ch)].contains(rest[1])) {
+      if ((ch == '<' || ch == '>') && rest[1] == ch && rest.size() >= 3 &&
+          rest[2] == '=')
+        return {Action::Operator, 3};
+      return {Action::Operator, 2};
+    }
     return {Action::Operator, 1};
   }
   return {Action::Invalid, 1};
