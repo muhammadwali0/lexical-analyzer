@@ -213,7 +213,9 @@ ScanStats LexicalAnalyzer::process(const std::string &input, ErrorMode mode,
   if (backend == Backend::Dfa)
     match = detail::dfa;
   if (backend == Backend::Simd || backend == Backend::Automatic)
-    match = detail::simd(true);
+    backend = automatic_backend();
+  if (backend == Backend::Sse2 || backend == Backend::Avx2)
+    match = detail::simd(backend);
 #ifdef LEXER_COMPARISONS
   std::optional<detail::FlexScanner> flex;
   if (backend == Backend::Flex)

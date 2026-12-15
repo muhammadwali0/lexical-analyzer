@@ -48,11 +48,15 @@ inline bool equivalent(const std::string &input) {
     for (auto backend : {
              Backend::Dfa,
              Backend::Simd,
+             Backend::Sse2,
+             Backend::Avx2,
 #ifdef LEXER_COMPARISONS
              Backend::Flex,
              Backend::Re2c,
 #endif
          }) {
+      if (!available(backend))
+        continue;
       auto candidate = scanner.scan(input, mode, backend);
       if (!std::ranges::equal(reference.tokens(), candidate.tokens()) ||
           !std::ranges::equal(reference.diagnostics(), candidate.diagnostics()))

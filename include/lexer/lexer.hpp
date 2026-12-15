@@ -38,9 +38,13 @@ enum class Backend {
   Automatic,
 #ifdef LEXER_COMPARISONS
   Flex,
-  Re2c
+  Re2c,
 #endif
+  Sse2,
+  Avx2
 };
+[[nodiscard]] bool available(Backend backend) noexcept;
+[[nodiscard]] Backend automatic_backend() noexcept;
 enum class ErrorMode { Stop, Recover };
 enum class ErrorKind {
   Number,

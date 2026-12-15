@@ -12,7 +12,10 @@ int main() {
       input += std::string(length, 'A');
       if (!equivalent(input))
         return 2;
-      for (auto matcher : {detail::simd(false), detail::simd(true)}) {
+      for (auto matcher :
+           {detail::simd(available(Backend::Sse2) ? Backend::Sse2
+                                                  : Backend::Scalar),
+            detail::simd(automatic_backend())}) {
         auto view = std::string_view(input).substr(offset);
         if (matcher(view).length != view.size())
           return 3;
@@ -23,7 +26,10 @@ int main() {
     for (int lane = 1; lane <= 32; ++lane) {
       std::string input(65, '_');
       input[lane] = static_cast<char>(byte);
-      for (auto matcher : {detail::simd(false), detail::simd(true)})
+      for (auto matcher :
+           {detail::simd(available(Backend::Sse2) ? Backend::Sse2
+                                                  : Backend::Scalar),
+            detail::simd(automatic_backend())})
         if (matcher(input).length != detail::scalar(input).length)
           return 4;
     }

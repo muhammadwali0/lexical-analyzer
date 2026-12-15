@@ -17,7 +17,7 @@ struct Match {
 };
 using Matcher = Match (*)(std::string_view);
 Match scalar(std::string_view input);
-Matcher simd(bool allowAvx);
+Matcher simd(Backend requested);
 #ifdef LEXER_COMPARISONS
 Match re2cMatch(std::string_view source);
 class FlexScanner {

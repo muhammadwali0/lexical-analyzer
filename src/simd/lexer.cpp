@@ -1,5 +1,6 @@
 #include "../core/match.hpp"
 #include <bit>
+#include <stdexcept>
 
 #if (defined(__x86_64__) || defined(__i386__)) &&                              \
     (defined(__GNUC__) || defined(__clang__))
@@ -69,15 +70,34 @@ template <bool wide> Match vectorMatch(std::string_view input) {
 } // namespace
 #endif
 
-Matcher simd(bool allowAvx) {
+Matcher simd(Backend requested) {
 #ifdef LEXER_X86_DISPATCH
-  if (allowAvx && __builtin_cpu_supports("avx2"))
+  if (requested == Backend::Avx2 && available(requested))
     return vectorMatch<true>;
-  if (__builtin_cpu_supports("sse2"))
+  if (requested == Backend::Sse2 && available(requested))
     return vectorMatch<false>;
-#else
-  (void)allowAvx;
 #endif
+  if (requested != Backend::Scalar)
+    throw std::invalid_argument("requested SIMD path unavailable");
   return scalar;
 }
 } // namespace lexer::detail
+
+namespace lexer {
+bool available(Backend backend) noexcept {
+#ifdef LEXER_X86_DISPATCH
+  if (backend == Backend::Avx2)
+    return __builtin_cpu_supports("avx2");
+  if (backend == Backend::Sse2)
+    return __builtin_cpu_supports("sse2");
+#endif
+  return backend != Backend::Avx2 && backend != Backend::Sse2;
+}
+Backend automatic_backend() noexcept {
+  if (available(Backend::Avx2))
+    return Backend::Avx2;
+  if (available(Backend::Sse2))
+    return Backend::Sse2;
+  return Backend::Scalar;
+}
+} // namespace lexer

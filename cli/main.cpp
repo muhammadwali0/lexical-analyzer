@@ -73,7 +73,8 @@ void demo() {
 namespace {
 constexpr std::pair<std::string_view, Backend> backends[] = {
     {"scalar", Backend::Scalar}, {"dfa", Backend::Dfa},
-    {"simd", Backend::Simd},
+    {"simd", Backend::Simd},     {"sse2", Backend::Sse2},
+    {"avx2", Backend::Avx2},
 #ifdef LEXER_COMPARISONS
     {"flex", Backend::Flex},     {"re2c", Backend::Re2c},
 #endif
@@ -177,6 +178,8 @@ int compare(const std::string &source) {
   LexicalAnalyzer scanner;
   auto reference = scanner.scan(source, ErrorMode::Recover);
   for (auto [name, id] : backends) {
+    if (!available(id))
+      continue;
     auto candidate = scanner.scan(source, ErrorMode::Recover, id);
     if (!std::ranges::equal(reference.tokens(), candidate.tokens()) ||
         !std::ranges::equal(reference.diagnostics(), candidate.diagnostics())) {
@@ -193,16 +196,17 @@ int compare(const std::string &source) {
 int run(int argc, char **argv) {
   const std::string_view command = argc > 1 ? argv[1] : "--help";
   if (command == "--help") {
-    std::cout << "lexer tokenize [FILE|-] [--backend auto|scalar|dfa|simd"
+    std::cout
+        << "lexer tokenize [FILE|-] [--backend auto|scalar|dfa|simd|sse2|avx2"
 #ifdef LEXER_COMPARISONS
-                 "|flex|re2c"
+           "|flex|re2c"
 #endif
-                 "] "
-                 "[--format text|json] [--recover]\n"
-                 "lexer compare [FILE|-]\nlexer benchmark\nlexer demo\nlexer "
-                 "--version\n"
-                 "Tokenize reads stdin by default. Compare uses a built-in "
-                 "sample by default.\n";
+           "] "
+           "[--format text|json] [--recover]\n"
+           "lexer compare [FILE|-]\nlexer benchmark\nlexer demo\nlexer "
+           "--version\n"
+           "Tokenize reads stdin by default. Compare uses a built-in "
+           "sample by default.\n";
     return 0;
   }
   if (command == "compare" && argc <= 3)

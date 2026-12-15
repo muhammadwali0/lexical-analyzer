@@ -132,6 +132,12 @@ int run(char **args) {
     id = Backend::Scalar;
   else if (backend == "dfa")
     id = Backend::Dfa;
+  else if (backend == "sse2")
+    id = Backend::Sse2;
+  else if (backend == "avx2")
+    id = Backend::Avx2;
+  else if (backend == "auto")
+    id = Backend::Automatic;
   else if (backend == "simd")
     id = Backend::Simd;
 #ifdef LEXER_COMPARISONS
@@ -144,7 +150,29 @@ int run(char **args) {
     return 2;
   LexicalAnalyzer scanner;
   constexpr auto recover = ErrorMode::Recover;
-  auto expected = scanner.count(source, recover, Backend::Scalar);
+  if (!available(id))
+    throw std::invalid_argument("backend unavailable");
+  ScanStats expected;
+  // Derive the count oracle from the materialised reference, outside timing.
+  {
+    auto reference = scanner.scan(source, recover, Backend::Scalar);
+    auto candidate = scanner.scan(source, recover, id);
+    if (!std::ranges::equal(reference.tokens(), candidate.tokens()) ||
+        !std::ranges::equal(reference.diagnostics(), candidate.diagnostics()))
+      return 3;
+    for (std::size_t i = 0; i < reference.tokens().size(); ++i) {
+      if (reference.lexeme(i) != candidate.lexeme(i))
+        return 3;
+      expected.keywords += reference.tokens()[i].type == TokenType::Keyword;
+    }
+    expected.tokens = reference.tokens().size();
+    expected.diagnostics = reference.diagnostics().size();
+    if (reference.tokens().empty() ||
+        reference.tokens().back() !=
+            SpanToken{TokenType::End, static_cast<std::uint32_t>(source.size()),
+                      0})
+      return 3;
+  }
   if (scanner.count(source, recover, id) != expected)
     return 3;
   if (mode != "count" && mode != "spans" && mode != "reserved" &&
