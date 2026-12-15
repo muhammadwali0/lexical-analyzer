@@ -61,11 +61,11 @@ flowchart LR
 | --- | --- | --- |
 | scalar | Character tests and direct loops | Core |
 | dfa | Compile-time table with byte transitions | Core |
-| simd | Vectorized identifier runs with byte tails | SSE2 or AVX2, scalar fallback |
+| simd | Identifiers, whitespace, decimal prefixes, comments and quoted runs | SSE2 or AVX2, scalar fallback |
 | flex | Generated reentrant scanner with mutable copy | Optional Flex and re2c build |
 | re2c | Generated direct code over source bytes | Optional Flex and re2c build |
 
-Automatic dispatch selects AVX2, SSE2 or scalar according to CPU capabilities. The optional comparison build enables both generated scanners. [Architecture and build flags](docs/architecture.md)
+Use `--backend sse2` or `--backend avx2` to request an available path explicitly. Automatic dispatch selects AVX2, SSE2 or scalar according to CPU capabilities. The optional comparison build enables both generated scanners. [Architecture and build flags](docs/architecture.md)
 
 ## Library
 
@@ -86,20 +86,24 @@ int main() {
 
 Link the installed package with `find_package(MiniLang CONFIG REQUIRED)` and `target_link_libraries(app PRIVATE MiniLang::minilang)`. Keep the result alive while reading views. Pass an rvalue string to transfer the input buffer. [API and lifetimes](docs/api.md) · [Optimization notes](docs/optimization.md)
 
-## Pilot measurements
+Use `scan_view` to borrow a byte range during scanning. Its result stores offsets and diagnostics independently of the source. Slice the original bytes while they are available. Use `scan` to keep the source with the result.
 
-Median MB/s including span storage for seven repetitions at a 64 KiB target on an Intel Core i7-8665U with GCC 16.2.1. These synthetic workloads exercise different paths on one machine.
+## Workload study
 
-| Input | Scalar | DFA | SIMD | Flex | re2c |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Mixed | 49.8 | 72.2 | 54.6 | 36.1 | 72.5 |
-| Identifiers | 187.0 | 123.9 | 330.7 | 55.6 | 259.5 |
-| Numbers | 66.8 | 84.2 | 53.5 | 58.3 | 76.2 |
+Median decimal MB/s with span output on one Intel Core i7-8665U, GCC 16.2.1, O3, C++2c. Each cell covers 15 processes at a 64 KiB target. Application inputs combine the project's two MiniLang examples. Malformed inputs include diagnostic recovery.
 
-![Span emission throughput](benchmarks/results/spans.png)
-![Counting throughput](benchmarks/results/count.png)
+| Input | Scalar | DFA | SSE2 | AVX2 | Flex | re2c |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Application | 134.59 | 201.55 | 148.79 | 156.59 | 97.56 | 197.78 |
+| Identifiers | 513.50 | 346.00 | 789.79 | 801.34 | 177.44 | 602.92 |
+| Numbers | 171.06 | 209.50 | 207.00 | 206.60 | 138.79 | 237.94 |
+| Operators | 64.11 | 104.07 | 60.95 | 60.80 | 64.71 | 136.79 |
+| Comments | 185.01 | 386.92 | 2850.29 | 3030.25 | 198.86 | 920.33 |
+| Malformed | 3.51 | 3.54 | 3.49 | 3.51 | 3.47 | 3.49 |
 
-The study examines workload sensitivity, branch misses, scaling and the cost of copying lexemes. To reproduce the pilot, build with comparisons and benchmarks enabled, run the seeded matrix and regenerate the charts. [Reproduction commands](docs/benchmarking.md) · [Research report](research/README.md) · [Raw CSV](benchmarks/results/raw.csv)
+![Median throughput with round-bootstrap intervals](benchmarks/study/figures/throughput.png)
+
+The study includes 9,345 process observations across 623 configurations. Long identifiers benefited from vector scanning. On application inputs the DFA had higher median throughput than AVX2. Results depend on the workload, compiler and host. [Reproduction commands](docs/benchmarking.md#reproduce-the-blocked-study) · [Research summary](research/README.md) · [Raw CSV](benchmarks/study/trials.csv)
 
 ## Compatibility and limits
 

@@ -12,7 +12,7 @@ build/release/lexer benchmark
 build/release/lexer demo
 ```
 
-Tokenize accepts a filename or standard input (omitted path or `-`). Choose `auto` (default), `scalar`, `dfa` or `simd`. The default text format writes byte offsets, token types and quoted lexemes to stdout and diagnostics to stderr. Use `--recover` to collect multiple errors.
+Tokenize accepts a filename or standard input (omitted path or `-`). Choose `auto` (default), `scalar`, `dfa`, `simd`, `sse2` or `avx2`. The default text format writes byte offsets, token types and quoted lexemes to stdout and diagnostics to stderr. Use `--recover` to collect multiple errors.
 
 JSON output is a single object with tokens and diagnostics arrays. Byte strings map each byte to the same numbered Unicode code point. This preserves arbitrary input including embedded NUL. In Python, recover the original lexeme bytes with `token["lexeme"].encode("latin1")`.
 
