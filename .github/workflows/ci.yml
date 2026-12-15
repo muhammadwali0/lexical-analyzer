@@ -21,7 +21,15 @@ jobs:
       - run: cmake --build --preset release --parallel 2
       - run: ctest --preset release
       - run: cmake --install build/release --prefix stage
-      - run: stage/bin/lexer compare
+      - name: Compare enabled scanners and smoke-test supported ISA paths
+        run: |
+          stage/bin/lexer compare benchmarks/datasets/inventory.ml | tee comparison.log
+          for isa in sse2 avx2; do
+            if grep -qw "$isa" /proc/cpuinfo; then
+              grep -q "^$isa matched" comparison.log
+              build/release/lexer_trial benchmarks/datasets/decoder.ml "$isa" borrow
+            fi
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: linux-${{ matrix.compiler }}-comparisons-${{ matrix.comparisons }}
@@ -47,9 +55,9 @@ jobs:
           python3 -m venv build-tools
           build-tools/bin/pip install clang-format==22.1.5 gcovr
           git ls-files -z '*.cpp' '*.hpp' | xargs -0 build-tools/bin/clang-format --dry-run --Werror
-      - run: cmake --preset debug -DCMAKE_CXX_COMPILER=g++-14 -DCMAKE_CXX_FLAGS=--coverage -DLEXER_BENCHMARKS=ON
+      - run: cmake --preset debug -DCMAKE_CXX_COMPILER=g++-14 -DLEXER_USE_CXX26=OFF -DLEXER_COMPRESSED_DFA=ON -DCMAKE_CXX_FLAGS=--coverage -DLEXER_BENCHMARKS=ON
       - run: cmake --build --preset debug --parallel 2
-      - run: clang-tidy-18 -p build/debug src/*/*.cpp cli/main.cpp benchmarks/measure.cpp
+      - run: clang-tidy-18 -p build/debug src/*/*.cpp cli/main.cpp benchmarks/*.cpp
       - run: ctest --preset debug
       - run: build-tools/bin/gcovr --gcov-executable gcov-14 --filter src/ --filter cli/ --html-details coverage.html build/debug
       - uses: actions/upload-artifact@v4
