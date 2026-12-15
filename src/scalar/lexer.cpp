@@ -192,6 +192,13 @@ Match scalar(std::string_view rest) {
 }
 } // namespace detail
 
+bool LexicalAnalyzer::keyword(std::string_view word) const {
+  if (defaults_)
+    return word == "if" || word == "else" || word == "while" ||
+           word == "return";
+  return std::ranges::find(keywords_, word) != keywords_.end();
+}
+
 ScanResult LexicalAnalyzer::scan(std::string input, ErrorMode mode,
                                  Backend backend, std::size_t reserve) const {
   ScanResult result(std::move(input));
@@ -264,11 +271,9 @@ ScanStats LexicalAnalyzer::process(std::string_view source, ErrorMode mode,
       case Invalid:
         throw Failure{ErrorKind::InvalidByte, start, "invalid character"};
       case Word:
-        type =
-            std::ranges::find(keywords_, source.substr(start, token.length)) ==
-                    keywords_.end()
-                ? TokenType::Identifier
-                : TokenType::Keyword;
+        type = keyword(source.substr(start, token.length))
+                   ? TokenType::Keyword
+                   : TokenType::Identifier;
         break;
       case Numeric:
         i = number(source, start, i);

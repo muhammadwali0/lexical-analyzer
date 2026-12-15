@@ -58,20 +58,64 @@ struct Machine {
   }
 };
 constexpr Machine machine;
+
+// Merge two input bytes only if their transitions agree in every state.
+struct Compact {
+  Row column{};
+  std::array<std::array<unsigned char, 32>, machine.count> edges{};
+  consteval Compact() {
+    unsigned used = 0;
+    for (unsigned byte = 0; byte < 256; ++byte) {
+      unsigned index = 0;
+      for (; index < used; ++index) {
+        unsigned state = 0;
+        while (state < machine.count &&
+               edges[state][index] == machine.next[state][byte])
+          ++state;
+        if (state == machine.count)
+          break;
+      }
+      if (index == used) {
+        ++used;
+        for (unsigned state = 0; state < machine.count; ++state)
+          edges[state][index] = machine.next[state][byte];
+      }
+      column[byte] = static_cast<unsigned char>(index);
+    }
+  }
+};
+#ifdef LEXER_COMPRESSED_DFA
+constexpr Compact compact;
+#endif
+
 } // namespace
 Match dfa(std::string_view input) {
-  unsigned char state = Start;
-  std::size_t length = 0;
-  for (unsigned char ch : input) {
-    const auto target = machine.next[state][ch];
+  auto transition = [](unsigned char state, unsigned char byte) {
+#ifdef LEXER_COMPRESSED_DFA
+    return compact.edges[state][compact.column[byte]];
+#else
+    return machine.next[state][byte];
+#endif
+  };
+  // All matchers receive non-empty suffixes. Terminal states need no lookahead.
+  auto state = transition(Start, input.front());
+  if (state == Stop)
+    return {Action::Invalid, 1};
+  if (state == Number)
+    return {Action::Numeric, 1};
+  if (state == Quote)
+    return {Action::Quote, 1};
+  if (state == Symbol)
+    return {Action::Symbol, 1};
+  std::size_t length = 1;
+  for (unsigned char ch : input.substr(1)) {
+    const auto target = transition(state, ch);
     if (target == Stop)
       break;
     state = target;
     ++length;
   }
   switch (state) {
-  case Start:
-    return {Action::Invalid, 1};
   case Word:
     return {Action::Word, length};
   case Space:
@@ -81,12 +125,6 @@ Match dfa(std::string_view input) {
   case Block:
   case Star:
     return {Action::OpenComment, length};
-  case Number:
-    return {Action::Numeric, length};
-  case Quote:
-    return {Action::Quote, length};
-  case Symbol:
-    return {Action::Symbol, length};
   default:
     return {Action::Operator, length};
   }

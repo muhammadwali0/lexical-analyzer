@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <initializer_list>
 #include <span>
 #include <string>
 #include <string_view>
@@ -106,13 +107,16 @@ class LexicalAnalyzer {
   template <bool store>
   ScanStats process(std::string_view source, ErrorMode mode, Backend backend,
                     OffsetResult *output) const;
+  bool defaults_ = true;
   std::vector<std::string> keywords_;
+  bool keyword(std::string_view word) const;
 
 public:
-  explicit LexicalAnalyzer(std::vector<std::string> keywords = {"if", "else",
-                                                                "while",
-                                                                "return"})
-      : keywords_(std::move(keywords)) {}
+  LexicalAnalyzer() = default;
+  explicit LexicalAnalyzer(std::vector<std::string> keywords)
+      : defaults_(false), keywords_(std::move(keywords)) {}
+  explicit LexicalAnalyzer(std::initializer_list<std::string> keywords)
+      : defaults_(false), keywords_(keywords) {}
   [[nodiscard]] ScanResult scan(std::string source,
                                 ErrorMode mode = ErrorMode::Stop,
                                 Backend backend = Backend::Scalar,

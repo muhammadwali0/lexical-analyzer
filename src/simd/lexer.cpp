@@ -73,19 +73,24 @@ __attribute__((target("avx2"))) unsigned mask32(const char *p) {
 }
 template <Run kind, bool wide>
 std::size_t prefix(std::string_view input, std::size_t i = 0) {
-  if constexpr (wide) {
-    while (input.size() - i >= 32) {
-      auto mask = mask32<kind>(input.data() + i);
+#ifdef LEXER_SCALAR_RUN
+  if constexpr (kind != Run::LEXER_SCALAR_RUN)
+#endif
+  {
+    if constexpr (wide) {
+      while (input.size() - i >= 32) {
+        auto mask = mask32<kind>(input.data() + i);
+        if (mask)
+          return i + std::countr_zero(mask);
+        i += 32;
+      }
+    }
+    while (input.size() - i >= 16) {
+      auto mask = mask16<kind>(input.data() + i);
       if (mask)
         return i + std::countr_zero(mask);
-      i += 32;
+      i += 16;
     }
-  }
-  while (input.size() - i >= 16) {
-    auto mask = mask16<kind>(input.data() + i);
-    if (mask)
-      return i + std::countr_zero(mask);
-    i += 16;
   }
   for (; i < input.size(); ++i) {
     auto c = input[i];

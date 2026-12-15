@@ -3,6 +3,14 @@
 
 int main() {
   lexer::LexicalAnalyzer scanner({"let"});
+  lexer::LexicalAnalyzer empty({});
+  lexer::LexicalAnalyzer standard;
+  auto words = "if else while return ifx";
+  if (empty.count(words, lexer::ErrorMode::Stop, lexer::Backend::Scalar)
+              .keywords != 0 ||
+      standard.count(words, lexer::ErrorMode::Stop, lexer::Backend::Scalar)
+              .keywords != 4)
+    return 4;
   for (auto op : {"<<=", ">>=", "==", "!=", "<=", ">=", "++", "--", "+=",
                   "-=",  "*=",  "/=", "%=", "&&", "||", "<<", ">>", "&=",
                   "|=",  "^=",  "->", "+",  "-",  "*",  "/",  "%",  "=",
