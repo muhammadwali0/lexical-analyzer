@@ -21,3 +21,9 @@ By default, scan stops at the first error and returns the valid prefix plus an E
 Each diagnostic has an ErrorKind, a static message, a zero-based byte offset and one-based line and byte column. CRLF counts as one line break. The excerpt shows up to 120 bytes on the affected line, with up to 60 bytes before the error. The caret preserves tabs. Display width can differ from byte count for multibyte text.
 
 Recovery skips an invalid byte, a malformed numeric suffix, or the remainder of a damaged quoted literal through its closing delimiter or line boundary. An unterminated block comment consumes the rest of the file.
+
+## Borrowed input and CPU selection
+
+Use `scanner.scan_view(view, mode, backend)` for a readable byte range, including a file mapping. Keep the range alive and stable until the call returns. The result retains offsets and self-contained diagnostics. It holds no reference to the caller's memory. To read a token while the original bytes remain available, slice the same view with `view.substr(token.offset, token.length)`. The native paths operate directly on the view. Flex makes a mutable copy and re2c uses a temporary terminated string to supply its sentinel. The owning scan remains preferable when the caller needs to retain lexemes independently of the input.
+
+Use `lexer::available(lexer::Backend::Sse2)` or the corresponding Avx2 query before requesting a specific path. Unsupported explicit requests raise std::invalid_argument. The CLI accepts `--backend sse2` and `--backend avx2`. Both automatic and SIMD selection use `lexer::automatic_backend()`, which returns the best supported path in AVX2, SSE2, scalar preference order.

@@ -198,17 +198,36 @@ ScanResult LexicalAnalyzer::scan(std::string input, ErrorMode mode,
   process<true>(result.source_, mode, backend, &result);
   return result;
 }
+OffsetResult LexicalAnalyzer::scan_view(std::string_view source, ErrorMode mode,
+                                        Backend backend,
+                                        std::size_t reserve) const {
+  OffsetResult result;
+  result.tokens_.reserve(reserve);
+#ifdef LEXER_COMPARISONS
+  // A view can end at a page boundary. re2c needs a readable sentinel.
+  std::string terminated;
+  if (backend == Backend::Re2c) {
+    if (source.size() > std::numeric_limits<std::uint32_t>::max())
+      throw std::length_error("source exceeds 32-bit token offset range");
+    terminated.assign(source);
+    source = terminated;
+  }
+#endif
+  process<true>(source, mode, backend, &result);
+  return result;
+}
 ScanStats LexicalAnalyzer::count(const std::string &source, ErrorMode mode,
                                  Backend backend) const {
   return process<false>(source, mode, backend, nullptr);
 }
 template <bool store>
-ScanStats LexicalAnalyzer::process(const std::string &input, ErrorMode mode,
-                                   Backend backend, ScanResult *output) const {
+ScanStats LexicalAnalyzer::process(std::string_view source, ErrorMode mode,
+                                   Backend backend,
+                                   OffsetResult *output) const {
   ScanStats stats;
-  if (input.size() > std::numeric_limits<std::uint32_t>::max())
+  if (source.size() > std::numeric_limits<std::uint32_t>::max())
     throw std::length_error("source exceeds 32-bit token offset range");
-  std::string_view source(input);
+
   auto match = detail::scalar;
   if (backend == Backend::Dfa)
     match = detail::dfa;
@@ -218,7 +237,7 @@ ScanStats LexicalAnalyzer::process(const std::string &input, ErrorMode mode,
     match = detail::simd(backend);
 #ifdef LEXER_COMPARISONS
   std::optional<detail::FlexScanner> flex;
-  if (backend == Backend::Flex)
+  if (backend == Backend::Flex && !source.empty())
     flex.emplace(source);
   if (backend == Backend::Re2c)
     match = detail::re2cMatch;

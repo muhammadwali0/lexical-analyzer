@@ -58,6 +58,10 @@ inline bool equivalent(const std::string &input) {
       if (!available(backend))
         continue;
       auto candidate = scanner.scan(input, mode, backend);
+      auto offsets = scanner.scan_view(input, mode, backend);
+      if (!std::ranges::equal(reference.tokens(), offsets.tokens()) ||
+          !std::ranges::equal(reference.diagnostics(), offsets.diagnostics()))
+        return false;
       if (!std::ranges::equal(reference.tokens(), candidate.tokens()) ||
           !std::ranges::equal(reference.diagnostics(), candidate.diagnostics()))
         return false;

@@ -62,13 +62,13 @@ struct Diagnostic {
   bool operator==(const Diagnostic &) const = default;
 };
 
-class ScanResult {
+class OffsetResult {
   std::vector<Diagnostic> errors_;
 
   friend class LexicalAnalyzer;
-  std::string source_;
+  friend class ScanResult;
+
   std::vector<SpanToken> tokens_;
-  explicit ScanResult(std::string source) : source_(std::move(source)) {}
 
 public:
   std::span<const Diagnostic> diagnostics() const & noexcept { return errors_; }
@@ -77,6 +77,20 @@ public:
     return tokens_;
   }
   std::span<const SpanToken> tokens() const && = delete;
+  [[nodiscard]] std::size_t capacity() const noexcept {
+    return tokens_.capacity();
+  }
+};
+
+class ScanResult : private OffsetResult {
+  friend class LexicalAnalyzer;
+  std::string source_;
+  explicit ScanResult(std::string source) : source_(std::move(source)) {}
+
+public:
+  using OffsetResult::capacity;
+  using OffsetResult::diagnostics;
+  using OffsetResult::tokens;
   [[nodiscard]] std::string_view lexeme(std::size_t index) const & {
     const auto token = tokens_.at(index);
     return std::string_view(source_).substr(token.offset, token.length);
@@ -90,8 +104,8 @@ struct ScanStats {
 };
 class LexicalAnalyzer {
   template <bool store>
-  ScanStats process(const std::string &source, ErrorMode mode, Backend backend,
-                    ScanResult *output) const;
+  ScanStats process(std::string_view source, ErrorMode mode, Backend backend,
+                    OffsetResult *output) const;
   std::vector<std::string> keywords_;
 
 public:
@@ -103,6 +117,10 @@ public:
                                 ErrorMode mode = ErrorMode::Stop,
                                 Backend backend = Backend::Scalar,
                                 std::size_t reserve = 0) const;
+  [[nodiscard]] OffsetResult scan_view(std::string_view source,
+                                       ErrorMode mode = ErrorMode::Stop,
+                                       Backend backend = Backend::Scalar,
+                                       std::size_t reserve = 0) const;
   [[nodiscard]] ScanStats count(const std::string &source, ErrorMode mode,
                                 Backend backend) const;
   [[nodiscard]] std::vector<Token> tokenize(std::string_view source) const;
