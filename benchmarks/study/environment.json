@@ -1,0 +1,282 @@
+{
+  "commit": "219cb9d2b6937665ad1c12fea89b9dfff98ed48e",
+  "baseline": "b303a1c1f1e0f1fc2b0fc91f31234b265c775438",
+  "os": "Linux-7.3.6-17-omarchy-x86_64-with-glibc2.44",
+  "python": "3.14.10",
+  "cpu": 2,
+  "model": "Intel(R) Core(TM) i7-8665U CPU @ 1.90GHz",
+  "governor": "powersave",
+  "driver": "intel_pstate",
+  "no_turbo": "0",
+  "seeds": [
+    17,
+    271,
+    4099
+  ],
+  "shuffle_seed": 20261215,
+  "rounds": 5,
+  "warmups": 2,
+  "builds": {
+    "baseline": {
+      "lexer.cpp": [
+        "-DLEXER_COMPARISONS",
+        "-I./build/study/original/include",
+        "-I./build/study/original/src/core",
+        "-O3",
+        "-DNDEBUG",
+        "-std=gnu++23",
+        "-std=c++2c"
+      ],
+      "trial.cpp": [
+        "-std=c++2c",
+        "-O3",
+        "-DNDEBUG",
+        "-DLEXER_BASELINE",
+        "-DLEXER_COMPARISONS",
+        "-Ibuild/study/original/include",
+        "benchmarks/trial.cpp",
+        "build/study/baseline/libminilang.a"
+      ]
+    },
+    "gcc": {
+      "lexer.cpp": [
+        "-DLEXER_COMPARISONS",
+        "-I./include",
+        "-I./src/core",
+        "-O3",
+        "-DNDEBUG",
+        "-std=gnu++23",
+        "-std=c++2c"
+      ],
+      "trial.cpp": [
+        "-DLEXER_COMPARISONS",
+        "-I./include",
+        "-O3",
+        "-DNDEBUG",
+        "-std=gnu++23",
+        "-std=c++2c"
+      ]
+    },
+    "compact": {
+      "lexer.cpp": [
+        "-DLEXER_COMPARISONS",
+        "-DLEXER_COMPRESSED_DFA",
+        "-I./include",
+        "-I./src/core",
+        "-O3",
+        "-DNDEBUG",
+        "-std=gnu++23",
+        "-std=c++2c"
+      ],
+      "trial.cpp": [
+        "-DLEXER_COMPARISONS",
+        "-I./include",
+        "-O3",
+        "-DNDEBUG",
+        "-std=gnu++23",
+        "-std=c++2c"
+      ]
+    },
+    "clang": {
+      "lexer.cpp": [
+        "-DLEXER_COMPARISONS",
+        "-I./include",
+        "-I./src/core",
+        "-O3",
+        "-DNDEBUG",
+        "-std=gnu++23",
+        "-std=c++2c"
+      ],
+      "trial.cpp": [
+        "-DLEXER_COMPARISONS",
+        "-I./include",
+        "-O3",
+        "-DNDEBUG",
+        "-std=gnu++23",
+        "-std=c++2c"
+      ]
+    },
+    "gcc23": {
+      "lexer.cpp": [
+        "-DLEXER_COMPARISONS",
+        "-I./include",
+        "-I./src/core",
+        "-O3",
+        "-DNDEBUG",
+        "-std=gnu++23"
+      ],
+      "trial.cpp": [
+        "-DLEXER_COMPARISONS",
+        "-I./include",
+        "-O3",
+        "-DNDEBUG",
+        "-std=gnu++23"
+      ]
+    },
+    "gccO2": {
+      "lexer.cpp": [
+        "-DLEXER_COMPARISONS",
+        "-I./include",
+        "-I./src/core",
+        "-O2",
+        "-DNDEBUG",
+        "-std=gnu++23",
+        "-std=c++2c"
+      ],
+      "trial.cpp": [
+        "-DLEXER_COMPARISONS",
+        "-I./include",
+        "-O2",
+        "-DNDEBUG",
+        "-std=gnu++23",
+        "-std=c++2c"
+      ]
+    },
+    "native": {
+      "lexer.cpp": [
+        "-DLEXER_COMPARISONS",
+        "-I./include",
+        "-I./src/core",
+        "-O3",
+        "-DNDEBUG",
+        "-march=native",
+        "-std=gnu++23",
+        "-std=c++2c"
+      ],
+      "trial.cpp": [
+        "-DLEXER_COMPARISONS",
+        "-I./include",
+        "-O3",
+        "-DNDEBUG",
+        "-march=native",
+        "-std=gnu++23",
+        "-std=c++2c"
+      ]
+    },
+    "noWord": {
+      "lexer.cpp": [
+        "-DLEXER_COMPARISONS",
+        "-DLEXER_SCALAR_RUN=Word",
+        "-I./include",
+        "-I./src/core",
+        "-O3",
+        "-DNDEBUG",
+        "-std=gnu++23",
+        "-std=c++2c"
+      ],
+      "trial.cpp": [
+        "-DLEXER_COMPARISONS",
+        "-I./include",
+        "-O3",
+        "-DNDEBUG",
+        "-std=gnu++23",
+        "-std=c++2c"
+      ]
+    },
+    "noDigit": {
+      "lexer.cpp": [
+        "-DLEXER_COMPARISONS",
+        "-DLEXER_SCALAR_RUN=Digit",
+        "-I./include",
+        "-I./src/core",
+        "-O3",
+        "-DNDEBUG",
+        "-std=gnu++23",
+        "-std=c++2c"
+      ],
+      "trial.cpp": [
+        "-DLEXER_COMPARISONS",
+        "-I./include",
+        "-O3",
+        "-DNDEBUG",
+        "-std=gnu++23",
+        "-std=c++2c"
+      ]
+    },
+    "noSpace": {
+      "lexer.cpp": [
+        "-DLEXER_COMPARISONS",
+        "-DLEXER_SCALAR_RUN=Space",
+        "-I./include",
+        "-I./src/core",
+        "-O3",
+        "-DNDEBUG",
+        "-std=gnu++23",
+        "-std=c++2c"
+      ],
+      "trial.cpp": [
+        "-DLEXER_COMPARISONS",
+        "-I./include",
+        "-O3",
+        "-DNDEBUG",
+        "-std=gnu++23",
+        "-std=c++2c"
+      ]
+    },
+    "noLine": {
+      "lexer.cpp": [
+        "-DLEXER_COMPARISONS",
+        "-DLEXER_SCALAR_RUN=Line",
+        "-I./include",
+        "-I./src/core",
+        "-O3",
+        "-DNDEBUG",
+        "-std=gnu++23",
+        "-std=c++2c"
+      ],
+      "trial.cpp": [
+        "-DLEXER_COMPARISONS",
+        "-I./include",
+        "-O3",
+        "-DNDEBUG",
+        "-std=gnu++23",
+        "-std=c++2c"
+      ]
+    },
+    "noBlock": {
+      "lexer.cpp": [
+        "-DLEXER_COMPARISONS",
+        "-DLEXER_SCALAR_RUN=Block",
+        "-I./include",
+        "-I./src/core",
+        "-O3",
+        "-DNDEBUG",
+        "-std=gnu++23",
+        "-std=c++2c"
+      ],
+      "trial.cpp": [
+        "-DLEXER_COMPARISONS",
+        "-I./include",
+        "-O3",
+        "-DNDEBUG",
+        "-std=gnu++23",
+        "-std=c++2c"
+      ]
+    },
+    "noString": {
+      "lexer.cpp": [
+        "-DLEXER_COMPARISONS",
+        "-DLEXER_SCALAR_RUN=String",
+        "-I./include",
+        "-I./src/core",
+        "-O3",
+        "-DNDEBUG",
+        "-std=gnu++23",
+        "-std=c++2c"
+      ],
+      "trial.cpp": [
+        "-DLEXER_COMPARISONS",
+        "-I./include",
+        "-O3",
+        "-DNDEBUG",
+        "-std=gnu++23",
+        "-std=c++2c"
+      ]
+    }
+  },
+  "g++": "g++ (GCC) 16.2.1 20260810",
+  "clang++": "clang version 23.1.5",
+  "flex": "flex 2.7.9",
+  "re2c": "re2c 4.6",
+  "cmake": "cmake version 4.5.1"
+}

@@ -1,6 +1,8 @@
 """Summarise a complete study directory without discarding observations."""
 import csv
 import sys
+import hashlib
+from corpus import generate
 from collections import defaultdict
 from pathlib import Path
 
@@ -14,8 +16,14 @@ def read_trials(directory):
     with (directory / "trials.csv").open() as file:
         reader = csv.DictReader(file)
         for rep, name, target, seed, variants in blocks():
+            data=generate(name,target,seed)
+            digest=hashlib.sha256(data).hexdigest()
+            length=len(data)
+            del data
             for build, backend, mode in variants:
                 row = next(reader)
+                if row["sha256"] != digest or int(row["size"]) != length:
+                    raise ValueError(("incorrect input",name,seed))
                 key = (name, target, build, backend, mode)
                 actual = (row["dataset"], int(row["target"]), row["build"], row["backend"], row["mode"])
                 if actual != key or int(row["round"]) != rep or int(row["seed"]) != seed:

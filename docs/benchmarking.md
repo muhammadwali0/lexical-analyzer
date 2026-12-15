@@ -30,3 +30,23 @@ The driver checks ordered token metadata, source slices, EOF and structured diag
 Allocation measurements now count successful ordinary, array and aligned C++ allocation requests, including upstream PMR requests. Counts exclude C malloc, allocator rounding, pre-existing capacity and operating system mappings. Historical pilot data used ordinary scalar new only. Hardware events run independently with enabled/running scaling. Counter windows include clock reads and some ioctl overhead. Empty event cells indicate unavailable measurements.
 
 The inventory and decoder samples are original MiniLang examples under the repository MIT licence. They model reconciliation and input decoding. The application workload concatenates seeded selections from these examples. The synthetic generator retains the pilot record shapes and uses Python's seeded random generator. Randomised records differ from the original C++ generator. Density settings describe record probabilities. Alignment cases keep a 96-byte stride and constant total size across offsets.
+
+## Reproduce the blocked study
+
+The original pilot above is archived separately. Use the following commands on Linux x86-64 with SSE2 and AVX2, Python 3.14, CMake, Ninja, GCC, Clang, Flex and re2c on PATH. A complete Git history is required for the baseline archive. The build script tests each variant. Choose an allowed CPU ID in place of 2 on hosts with a different affinity mask. Run on an idle machine and use a fresh output directory.
+
+```sh
+python3 -m venv build/plots
+build/plots/bin/python -m pip install numpy==2.5.5 matplotlib==3.11.2
+python3 benchmarks/scripts/build_study.py
+python3 benchmarks/scripts/verify_corpus.py
+python3 benchmarks/scripts/study.py --cpu 2 --out build/study/replication
+build/plots/bin/python benchmarks/scripts/analyse.py build/study/replication
+build/plots/bin/python benchmarks/scripts/figures.py build/study/replication
+```
+
+To replay analysis alone, substitute benchmarks/study for build/study/replication in the last two commands. The analysis verifies the randomised schedule and regenerates every input hash. It outputs per-case summaries and paired effects. Every effect uses control time divided by the named variant's time. For example, revision rows show archived speed relative to current speed. A noWord row below one indicates that removing the vector loop slowed recognition.
+
+The measured revision is recorded in environment.json. Later commits add analysis, documentation and data. The pointwise bootstrap uses NumPy's default random generator with seed 20261215. Each of 10,000 draws samples five complete rounds with replacement. Each sampled round contributes all three observations. The variability plot uses the 5th and 95th percentiles as whisker limits and retains points outside them. The hardware plot uses logarithmic axes.
+
+The study machine used one physical CPU. CPU 2 was pinned, with its SMT sibling still available to the OS. Temperature and instantaneous frequency are sampled before each process, outside the timer. The script records system load and leaves power management unchanged. [Protocol](../research/protocol.md) · [Study data](../benchmarks/study/)
