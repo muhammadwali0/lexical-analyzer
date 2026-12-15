@@ -2,13 +2,14 @@
 // Include once in each standalone measurement executable.
 #include <algorithm>
 #include <cstdlib>
+#include <fstream>
 #include <iostream>
 #include <limits>
 #include <new>
+#include <string>
 #ifdef __linux__
 #include <linux/perf_event.h>
 #include <sys/ioctl.h>
-#include <sys/resource.h>
 #include <sys/syscall.h>
 #include <unistd.h>
 #endif
@@ -102,9 +103,15 @@ struct Counters {
   }
   void finish(std::size_t size, bool extended = false) {
 #ifdef __linux__
-    rusage usage{};
-    getrusage(RUSAGE_SELF, &usage);
-    std::cout << ',' << usage.ru_maxrss;
+    // ru_maxrss can retain the pre-exec launcher's resident set.
+    std::ifstream status("/proc/self/status");
+    std::cout << ',';
+    for (std::string line; std::getline(status, line);) {
+      if (line.starts_with("VmHWM:")) {
+        std::cout << std::stoull(line.substr(6));
+        break;
+      }
+    }
     for (int i = 0; i < (extended ? 6 : 5); ++i) {
       std::uint64_t values[3]{};
       std::cout << ',';
