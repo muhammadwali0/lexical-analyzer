@@ -13,20 +13,7 @@
 #include <unistd.h>
 #endif
 
-namespace {
-std::size_t allocations, bytes;
-}
-void *operator new(std::size_t n) {
-  auto p = std::malloc(n ? n : 1);
-  if (!p)
-    throw std::bad_alloc();
-  ++allocations;
-  bytes += n;
-  return p;
-}
-void operator delete(void *p) noexcept { std::free(p); }
-void operator delete(void *p, std::size_t) noexcept { std::free(p); }
-
+#include "instrumentation.hpp"
 namespace {
 using namespace lexer;
 std::string dataset(std::string_view name, std::size_t target) {
@@ -58,67 +45,6 @@ std::string dataset(std::string_view name, std::size_t target) {
   }
   return source;
 }
-
-struct Counters {
-#ifdef __linux__
-  int descriptors[5] = {-1, -1, -1, -1, -1};
-  Counters() {
-    int i = 0;
-    for (auto event :
-         {PERF_COUNT_HW_CPU_CYCLES, PERF_COUNT_HW_INSTRUCTIONS,
-          PERF_COUNT_HW_BRANCH_INSTRUCTIONS, PERF_COUNT_HW_BRANCH_MISSES,
-          PERF_COUNT_HW_CACHE_MISSES}) {
-      perf_event_attr attr{};
-      attr.type = PERF_TYPE_HARDWARE;
-      attr.size = sizeof attr;
-      attr.config = event;
-      attr.disabled = 1;
-      attr.exclude_kernel = 1;
-      attr.exclude_hv = 1;
-      attr.read_format =
-          PERF_FORMAT_TOTAL_TIME_ENABLED | PERF_FORMAT_TOTAL_TIME_RUNNING;
-      descriptors[i++] = syscall(SYS_perf_event_open, &attr, 0, -1, -1, 0);
-    }
-  }
-  ~Counters() {
-    for (int fd : descriptors)
-      if (fd >= 0)
-        close(fd);
-  }
-#endif
-  void start() {
-#ifdef __linux__
-    for (int fd : descriptors)
-      if (fd >= 0)
-        ioctl(fd, PERF_EVENT_IOC_ENABLE, 0);
-#endif
-  }
-  void stop() {
-#ifdef __linux__
-    for (int fd : descriptors)
-      if (fd >= 0)
-        ioctl(fd, PERF_EVENT_IOC_DISABLE, 0);
-#endif
-  }
-  void finish(std::size_t size) {
-#ifdef __linux__
-    rusage usage{};
-    getrusage(RUSAGE_SELF, &usage);
-    std::cout << ',' << usage.ru_maxrss;
-    for (int i = 0; i < 5; ++i) {
-      std::uint64_t values[3]{};
-      std::cout << ',';
-      if (descriptors[i] >= 0 &&
-          read(descriptors[i], values, sizeof values) == sizeof values &&
-          values[2])
-        std::cout << double(values[0]) * values[1] / values[2] /
-                         (i < 2 ? size : 1);
-    }
-#else
-    std::cout << ",,,,,,";
-#endif
-  }
-};
 
 int run(char **args) {
   std::string_view name = args[1], backend = args[3], mode = args[4];
