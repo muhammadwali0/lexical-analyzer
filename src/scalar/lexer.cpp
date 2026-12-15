@@ -73,7 +73,8 @@ std::size_t resume(std::string_view source, std::size_t start,
   }
 }
 
-std::size_t number(std::string_view source, std::size_t start) {
+std::size_t number(std::string_view source, std::size_t start,
+                   std::size_t decimalEnd) {
   auto i = start;
   const auto rest = source.substr(i);
   if (rest.starts_with("0x") || rest.starts_with("0X") ||
@@ -87,6 +88,7 @@ std::size_t number(std::string_view source, std::size_t start) {
     if (i == first)
       throw Failure{ErrorKind::Number, i, "missing base-prefixed digits"};
   } else {
+    i = decimalEnd;
     while (i < source.size() && digit(source[i]))
       ++i;
     if (i < source.size() && source[i] == '.') {
@@ -112,10 +114,9 @@ std::size_t number(std::string_view source, std::size_t start) {
   return i;
 }
 
-std::size_t literal(std::string_view source, std::size_t start) {
+std::size_t literal(std::string_view source, std::size_t start, std::size_t i) {
   const auto quote = source[start];
-  auto i = start + 1;
-  std::size_t units = 0;
+  std::size_t units = i - start - 1;
   while (i < source.size() && source[i] != quote) {
     if (source[i] == '\n' || source[i] == '\r')
       throw Failure{ErrorKind::UnterminatedLiteral, start,
@@ -270,11 +271,11 @@ ScanStats LexicalAnalyzer::process(std::string_view source, ErrorMode mode,
                 : TokenType::Keyword;
         break;
       case Numeric:
-        i = number(source, start);
+        i = number(source, start, i);
         type = TokenType::Number;
         break;
       case Quote:
-        i = literal(source, start);
+        i = literal(source, start, i);
         type = source[start] == '"' ? TokenType::String : TokenType::Character;
         break;
       case Symbol:

@@ -15,57 +15,137 @@ constexpr bool letter(unsigned char c) {
   return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_';
 }
 
+enum class Run { Word, Space, Digit, Line, Block, String };
+
+// A set bit marks the first byte that needs scalar attention. For block
+// comments the matching slash occupies the lane after the opening star.
+template <Run kind, class Bytes, class Mask>
+__attribute__((always_inline)) inline void boundaries(const Bytes &bytes,
+                                                      Mask &result) {
+  auto digits = (bytes >= '0') & (bytes <= '9');
+  if constexpr (kind == Run::Digit)
+    result = ~digits;
+  else if constexpr (kind == Run::Space)
+    result = ~((bytes == ' ') | ((bytes >= 9) & (bytes <= 13)));
+  else if constexpr (kind == Run::Line)
+    result = (bytes == 10) | (bytes == 13);
+  else if constexpr (kind == Run::String)
+    result = (bytes == '"') | (bytes == 92) | (bytes == 10) | (bytes == 13);
+  else if constexpr (kind == Run::Block)
+    result = bytes == '/';
+  else {
+    auto lower = bytes | 32;
+    result = ~(((lower >= 'a') & (lower <= 'z')) | digits | (bytes == '_'));
+  }
+}
+
+template <Run kind>
 __attribute__((target("sse2"))) unsigned mask16(const char *p) {
-  const auto bytes = _mm_loadu_si128(reinterpret_cast<const __m128i *>(p));
-  const auto lower = _mm_or_si128(bytes, _mm_set1_epi8(32));
-  const auto alpha =
-      _mm_and_si128(_mm_cmpgt_epi8(lower, _mm_set1_epi8('a' - 1)),
-                    _mm_cmpgt_epi8(_mm_set1_epi8('z' + 1), lower));
-  const auto digit =
-      _mm_and_si128(_mm_cmpgt_epi8(bytes, _mm_set1_epi8('0' - 1)),
-                    _mm_cmpgt_epi8(_mm_set1_epi8('9' + 1), bytes));
-  const auto valid = _mm_or_si128(_mm_or_si128(alpha, digit),
-                                  _mm_cmpeq_epi8(bytes, _mm_set1_epi8('_')));
-  return 0xffffu ^ _mm_movemask_epi8(valid);
+  using Bytes = unsigned char __attribute__((vector_size(16)));
+  Bytes bytes;
+  __builtin_memcpy(&bytes, p, sizeof bytes);
+  decltype(bytes == '/') lanes;
+  boundaries<kind>(bytes, lanes);
+  auto mask = static_cast<unsigned>(_mm_movemask_epi8((__m128i)lanes));
+  if constexpr (kind == Run::Block) {
+    // The search starts after the two-byte opener, so p[-1] is readable.
+    auto stars =
+        static_cast<unsigned>(_mm_movemask_epi8((__m128i)(bytes == '*')));
+    mask &= (stars << 1) | static_cast<unsigned>(p[-1] == '*');
+  }
+  return mask & 0xffffu;
 }
-
+template <Run kind>
 __attribute__((target("avx2"))) unsigned mask32(const char *p) {
-  const auto bytes = _mm256_loadu_si256(reinterpret_cast<const __m256i *>(p));
-  const auto lower = _mm256_or_si256(bytes, _mm256_set1_epi8(32));
-  const auto alpha =
-      _mm256_and_si256(_mm256_cmpgt_epi8(lower, _mm256_set1_epi8('a' - 1)),
-                       _mm256_cmpgt_epi8(_mm256_set1_epi8('z' + 1), lower));
-  const auto digit =
-      _mm256_and_si256(_mm256_cmpgt_epi8(bytes, _mm256_set1_epi8('0' - 1)),
-                       _mm256_cmpgt_epi8(_mm256_set1_epi8('9' + 1), bytes));
-  const auto valid =
-      _mm256_or_si256(_mm256_or_si256(alpha, digit),
-                      _mm256_cmpeq_epi8(bytes, _mm256_set1_epi8('_')));
-  return ~static_cast<unsigned>(_mm256_movemask_epi8(valid));
+  using Bytes = unsigned char __attribute__((vector_size(32)));
+  Bytes bytes;
+  __builtin_memcpy(&bytes, p, sizeof bytes);
+  decltype(bytes == '/') lanes;
+  boundaries<kind>(bytes, lanes);
+  auto mask = static_cast<unsigned>(_mm256_movemask_epi8((__m256i)lanes));
+  if constexpr (kind == Run::Block) {
+    // The search starts after the two-byte opener, so p[-1] is readable.
+    auto stars =
+        static_cast<unsigned>(_mm256_movemask_epi8((__m256i)(bytes == '*')));
+    mask &= (stars << 1) | static_cast<unsigned>(p[-1] == '*');
+  }
+  return mask & 0xffffffffu;
 }
-
-template <bool wide> Match vectorMatch(std::string_view input) {
-  if (!letter(input.front()))
-    return scalar(input);
-  std::size_t i = 0;
+template <Run kind, bool wide>
+std::size_t prefix(std::string_view input, std::size_t i = 0) {
   if constexpr (wide) {
     while (input.size() - i >= 32) {
-      auto invalid = mask32(input.data() + i);
-      if (invalid)
-        return {Action::Word, i + std::countr_zero(invalid)};
+      auto mask = mask32<kind>(input.data() + i);
+      if (mask)
+        return i + std::countr_zero(mask);
       i += 32;
     }
   }
   while (input.size() - i >= 16) {
-    auto invalid = mask16(input.data() + i);
-    if (invalid)
-      return {Action::Word, i + std::countr_zero(invalid)};
+    auto mask = mask16<kind>(input.data() + i);
+    if (mask)
+      return i + std::countr_zero(mask);
     i += 16;
   }
-  while (i < input.size() &&
-         (letter(input[i]) || (input[i] >= '0' && input[i] <= '9')))
-    ++i;
-  return {Action::Word, i};
+  for (; i < input.size(); ++i) {
+    auto c = input[i];
+    if constexpr (kind == Run::Word) {
+      if (!letter(c) && (c < '0' || c > '9'))
+        break;
+    }
+    if constexpr (kind == Run::Digit) {
+      if (c < '0' || c > '9')
+        break;
+    }
+    if constexpr (kind == Run::Space) {
+      if (c != ' ' && (c < 9 || c > 13))
+        break;
+    }
+    if constexpr (kind == Run::Line || kind == Run::String) {
+      if (c == 10 || c == 13)
+        break;
+    }
+    if constexpr (kind == Run::String) {
+      if (c == '"' || c == 92)
+        break;
+    }
+    if constexpr (kind == Run::Block) {
+      if (c == '/' && input[i - 1] == '*')
+        break;
+    }
+  }
+  return i;
+}
+
+template <bool wide> Match vectorMatch(std::string_view input) {
+  auto c = input.front();
+  const auto next = input.size() > 1 ? input[1] : char{};
+  if (c == ' ' && next != ' ' && (next < 9 || next > 13))
+    return {Action::Skip, 1};
+  if (c >= '0' && c <= '9' && (next < '0' || next > '9'))
+    return {Action::Numeric, 1};
+  if (letter(c) && !letter(next) && (next < '0' || next > '9'))
+    return {Action::Word, 1};
+  if (letter(c))
+    return {Action::Word, prefix<Run::Word, wide>(input)};
+  if (c == ' ' || (c >= 9 && c <= 13))
+    return {Action::Skip, prefix<Run::Space, wide>(input)};
+  if (c >= '0' && c <= '9')
+    return {Action::Numeric, prefix<Run::Digit, wide>(input)};
+  if (c == '"')
+    return {Action::Quote, prefix<Run::String, wide>(input, 1)};
+  if (input.starts_with("//"))
+    return {Action::Skip, prefix<Run::Line, wide>(input, 2)};
+  if (input.starts_with("/*")) {
+    // The slash immediately after the opener cannot close the comment.
+    if (input.size() < 4)
+      return {Action::OpenComment, input.size()};
+    auto slash = prefix<Run::Block, wide>(input, 3);
+    if (slash == input.size())
+      return {Action::OpenComment, slash};
+    return {Action::Skip, slash + 1};
+  }
+  return scalar(input);
 }
 } // namespace
 #endif

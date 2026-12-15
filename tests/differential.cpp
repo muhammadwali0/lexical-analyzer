@@ -34,6 +34,17 @@ int main() {
           return 4;
     }
   }
+  for (int length = 0; length <= 129; ++length) {
+    const std::string body(length, 'x');
+    for (auto input :
+         {"/*" + body + "*/return", "//" + body + "\r\nreturn",
+          "\"" + body + "\\n\" return", "\"" + body + "\\q\" return",
+          std::string(length, '9') + ".1e-2",
+          std::string(length, '\t') + "return"}) {
+      if (!equivalent(input))
+        return 5;
+    }
+  }
   std::mt19937 rng(42);
   for (int n = 0; n < 2000; ++n) {
     std::string input(n % 128, ' ');

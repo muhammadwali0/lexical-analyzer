@@ -20,11 +20,15 @@ The DFA builds 64 rows of 256 byte-sized state indices at compile time. Input by
 | Star | Slash enters Closed, star loops, others return to Block | Unterminated comment at EOF |
 | Closed | No outgoing edges | Skip |
 
-## SIMD identifier scanning
+## SIMD boundary detection
 
-Pass `Backend::Simd` or `Backend::Automatic` as the third argument to scan. On x86 with GCC or Clang the dispatcher tests CPU support once per input. It prefers AVX2, then SSE2, and otherwise selects scalar recognition. Other architectures use the scalar path. Function-local target attributes isolate the two instruction sets.
+Automatic dispatch chooses AVX2, SSE2 or scalar once per input. Explicit SSE2 and AVX2 requests check CPU support before calling target-specific functions. GCC and Clang compile vector masks on x86. Other platforms use scalar automatic dispatch.
 
-The scanner checks the first byte for a letter or underscore. Other token classes use scalar recognition. For identifiers it folds case with bit 5 for the letter comparison and checks digits and underscores on the original bytes. Inverting the validity mask and counting trailing zeros locates the first delimiter. The AVX2 path consumes complete 32-byte chunks, then the SSE2 loop consumes complete 16-byte chunks. Each unaligned load requires at least its full width of remaining input. The final partial chunk uses byte comparisons.
+The scanner classifies ASCII identifiers, whitespace and initial decimal digit runs. It searches for CR or LF in line comments and for a slash immediately following a star in block comments. A one-bit shift aligns star lanes with their potential closing slash. The preceding byte supplies the carry across vector blocks. Starting the slash search at byte three prevents the opener's star from closing the same comment.
+
+Inside double quotes the first quote, backslash, CR or LF ends the vector prefix. The shared validator resumes there to handle escapes and errors. Character literals and the remainder of numeric syntax use shared validation. A one-byte lookahead bypasses vector setup for isolated spaces, digits and identifier characters.
+
+Each unaligned load requires a full block of remaining bytes. AVX2 consumes 32-byte blocks before a possible 16-byte SSE2 block. Scalar comparisons finish the tail. The Linux bounds test places the end of the input immediately before a protected page.
 
 ## Generated reference scanners
 
