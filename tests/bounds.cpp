@@ -1,5 +1,6 @@
 #include "lexer/lexer.hpp"
 #include <algorithm>
+#include <stdexcept>
 #ifdef __linux__
 #include <sys/mman.h>
 #include <unistd.h>
@@ -12,6 +13,23 @@ int main() {
       detached.diagnostics()[0].excerpt != "ok @")
     return 1;
 #ifdef __linux__
+  // No pages need to be faulted in to test rejection above the offset limit.
+#if SIZE_MAX > UINT32_MAX
+  constexpr std::size_t oversized = std::size_t{UINT32_MAX} + 1;
+  auto mapping = static_cast<char *>(
+      mmap(nullptr, oversized, PROT_READ,
+           MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0));
+  if (mapping != MAP_FAILED) {
+    bool rejected = false;
+    try {
+      (void)scanner.scan_view({mapping, oversized});
+    } catch (const std::length_error &) {
+      rejected = true;
+    }
+    if (munmap(mapping, oversized) || !rejected)
+      return 5;
+  }
+#endif
   const auto page = static_cast<std::size_t>(sysconf(_SC_PAGESIZE));
   auto memory =
       static_cast<char *>(mmap(nullptr, page * 2, PROT_READ | PROT_WRITE,
